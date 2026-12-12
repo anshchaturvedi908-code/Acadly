@@ -70,3 +70,4 @@ supabase/
    npm start
    ```
 # syncspace
+# syncspace
