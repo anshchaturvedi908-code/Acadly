@@ -1,0 +1,154 @@
+import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
+import { enforceRateLimit } from '../_shared/rateLimit.ts';
+import { broadcastRealtimeEvent } from '../_shared/realtime.ts';
+import {
+  createAdminSupabaseClient,
+  createUserSupabaseClient,
+} from '../_shared/supabaseClient.ts';
+
+interface MatchmakePayload {
+  action?: 'enqueue' | 'cancel' | 'leave';
+  roomId?: string;
+}
+
+interface MatchmakeRpcResult {
+  status: 'matched' | 'waiting';
+  room_id: string | null;
+  study_niche: string;
+  member_count?: number;
+  waiting_count?: number;
+  needed_count?: number;
+  matched_user_ids?: string[];
+}
+
+Deno.serve(async (req: Request): Promise<Response> => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders });
+  }
+
+  if (req.method !== 'POST') {
+    return jsonResponse({ error: 'Method not allowed' }, 405);
+  }
+
+  try {
+    const authHeader = req.headers.get('Authorization');
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return jsonResponse({ error: 'Unauthorized' }, 401);
+    }
+
+    const userClient = createUserSupabaseClient(authHeader);
+    const {
+      data: { user },
+      error: authError,
+    } = await userClient.auth.getUser();
+
+    if (authError || !user) {
+      return jsonResponse({ error: 'Unauthorized' }, 401);
+    }
+
+    const rateLimitRes = await enforceRateLimit(
+      user.id,
+      'group-study-matchmake',
+      10,
+      60,
+    );
+    if (rateLimitRes) {
+      return rateLimitRes;
+    }
+
+    const body = (await req.json()) as MatchmakePayload;
+    const action = body.action ?? 'enqueue';
+    const adminClient = createAdminSupabaseClient();
+
+    if (action === 'cancel') {
+      await adminClient
+        .from('matchmaking_queue')
+        .update({ status: 'cancelled' })
+        .eq('user_id', user.id)
+        .eq('status', 'waiting');
+
+      return jsonResponse({ status: 'cancelled' });
+    }
+
+    if (action === 'leave') {
+      if (!body.roomId) {
+        return jsonResponse({ error: 'roomId is required' }, 400);
+      }
+
+      const { error: leaveError } = await adminClient.rpc('leave_study_room', {
+        p_user_id: user.id,
+        p_room_id: body.roomId,
+      });
+
+      if (leaveError) {
+        return jsonResponse({ error: 'Unable to leave room' }, 500);
+      }
+
+      await broadcastRealtimeEvent(`room:${body.roomId}`, 'room_members_changed', {
+        roomId: body.roomId,
+      });
+
+      return jsonResponse({ status: 'left' });
+    }
+
+    // Default action: 'enqueue' (atomic 5-6 person niche matchmaking)
+    const { data, error: rpcError } = await adminClient.rpc(
+      'matchmake_niche_room',
+      { p_user_id: user.id },
+    );
+
+    if (rpcError) {
+      return jsonResponse(
+        {
+          error: rpcError.message.includes('Complete your profile')
+            ? 'Complete your profile and study niche before joining matchmaking'
+            : 'Matchmaking failed',
+        },
+        400,
+      );
+    }
+
+    const result = data as MatchmakeRpcResult;
+    const nicheTopic = `matchmaking:${result.study_niche}`;
+
+    if (result.status === 'matched' && result.room_id) {
+      await Promise.all([
+        broadcastRealtimeEvent(nicheTopic, 'match_found', {
+          roomId: result.room_id,
+          studyNiche: result.study_niche,
+          matchedUserIds: result.matched_user_ids ?? [user.id],
+        }),
+        broadcastRealtimeEvent(`room:${result.room_id}`, 'room_members_changed', {
+          roomId: result.room_id,
+        }),
+      ]);
+
+      return jsonResponse({
+        status: 'matched',
+        roomId: result.room_id,
+        studyNiche: result.study_niche,
+        memberCount: result.member_count ?? 1,
+      });
+    }
+
+    await broadcastRealtimeEvent(nicheTopic, 'queue_updated', {
+      studyNiche: result.study_niche,
+      waitingCount: result.waiting_count ?? 1,
+      neededCount: result.needed_count ?? 5,
+    });
+
+    return jsonResponse({
+      status: 'waiting',
+      roomId: null,
+      studyNiche: result.study_niche,
+      waitingCount: result.waiting_count ?? 1,
+      neededCount: result.needed_count ?? 5,
+    });
+  } catch (err) {
+    console.error(
+      '[group-study-matchmake] error:',
+      err instanceof Error ? err.message : 'unknown',
+    );
+    return jsonResponse({ error: 'Internal server error' }, 500);
+  }
+});

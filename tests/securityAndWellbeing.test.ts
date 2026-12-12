@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+(globalThis as Record<string, unknown>).__DEV__ = false;
+
+import {
+  isTrustedRedirectUri,
+  passwordSchema,
+  profileUpdateSchema,
+  redactErrorForUser,
+  sanitizePlainText,
+  signUpSchema,
+} from '../src/shared/security/validators.ts';
+import {
+  detectClientCrisisKeywords,
+  getAdaptiveFollowUpQuestion,
+} from '../src/features/wellbeing/utils/wellbeingSafety.ts';
+
+test('sanitizePlainText strips HTML tags and control characters', () => {
+  const dirty = '  Hello <script>alert(1)</script>\u0007 world  ';
+  assert.equal(sanitizePlainText(dirty, 100), 'Hello alert(1) world');
+});
+
+test('isTrustedRedirectUri only allows expected app scheme in production', () => {
+  assert.equal(
+    isTrustedRedirectUri('studysync://auth/callback?code=123', 'studysync'),
+    true,
+  );
+  assert.equal(
+    isTrustedRedirectUri('https://evil.example.com/callback', 'studysync'),
+    false,
+  );
+});
+
+test('signUpSchema enforces password complexity and valid study niche', () => {
+  const valid = signUpSchema.safeParse({
+    email: 'Student@Example.com',
+    password: 'Password123',
+    displayName: 'Aarav',
+    studyNiche: 'Engineering',
+  });
+  assert.equal(valid.success, true);
+  if (valid.success) {
+    assert.equal(valid.data.email, 'student@example.com');
+  }
+
+  const weakPassword = passwordSchema.safeParse('weak');
+  assert.equal(weakPassword.success, false);
+});
+
+test('profileUpdateSchema requires https avatar URL when provided', () => {
+  const httpAvatar = profileUpdateSchema.safeParse({
+    display_name: 'Riya',
+    study_niche: 'Medical',
+    avatar_url: 'http://insecure.example.com/a.png',
+  });
+  assert.equal(httpAvatar.success, false);
+
+  const httpsAvatar = profileUpdateSchema.safeParse({
+    display_name: 'Riya',
+    study_niche: 'Medical',
+    avatar_url: 'https://cdn.example.com/a.png',
+  });
+  assert.equal(httpsAvatar.success, true);
+});
+
+test('redactErrorForUser hides raw SQL / RLS details', () => {
+  const rlsErr = new Error(
+    'new row violates row-level security policy for table "profiles"',
+  );
+  assert.equal(
+    redactErrorForUser(rlsErr),
+    'You do not have permission to perform this action.',
+  );
+});
+
+test('detectClientCrisisKeywords flags severe distress phrases accurately', () => {
+  assert.equal(detectClientCrisisKeywords('Feeling stressed before exams'), false);
+  assert.equal(detectClientCrisisKeywords('I feel like I want to die'), true);
+  assert.equal(detectClientCrisisKeywords('Thoughts of self-harm lately'), true);
+});
+
+test('getAdaptiveFollowUpQuestion adapts to low sleep or high stress', () => {
+  const sleepFollowUp = getAdaptiveFollowUpQuestion({
+    moodScore: 3,
+    sleepHours: 4.5,
+    stressLevel: 3,
+    energyLevel: 3,
+  });
+  assert.match(sleepFollowUp.question, /sleep/i);
+
+  const stressFollowUp = getAdaptiveFollowUpQuestion({
+    moodScore: 3,
+    sleepHours: 7.5,
+    stressLevel: 5,
+    energyLevel: 3,
+  });
+  assert.match(stressFollowUp.question, /deadlines/i);
+});

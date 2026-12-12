@@ -1,0 +1,65 @@
+project_id = "studysync"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 15
+
+[studio]
+enabled = true
+port = 54323
+
+[auth]
+enabled = true
+site_url = "studysync://auth/callback"
+additional_redirect_urls = ["studysync://auth/callback", "exp://127.0.0.1:8081/--/auth/callback"]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+enable_signup = true
+
+[auth.email]
+enabled = true
+double_confirm_changes = true
+enable_confirmations = true
+
+[auth.external.google]
+enabled = true
+client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+skip_nonce_check = false
+
+[auth.external.apple]
+enabled = false
+client_id = "env(SUPABASE_AUTH_EXTERNAL_APPLE_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_APPLE_SECRET)"
+
+[functions.study-ai-chat]
+verify_jwt = true
+
+[functions.study-ai-ingest]
+verify_jwt = true
+
+[functions.study-ai-quiz]
+verify_jwt = true
+
+[functions.group-study-matchmake]
+verify_jwt = true
+
+[functions.group-study-token]
+verify_jwt = true
+
+[functions.group-study-vote]
+verify_jwt = true
+
+[functions.wellbeing-log]
+verify_jwt = true
+
+[functions.wellbeing-report]
+verify_jwt = true

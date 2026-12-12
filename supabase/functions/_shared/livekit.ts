@@ -1,0 +1,127 @@
+import { getLiveKitEnv } from './env.ts';
+
+const encoder = new TextEncoder();
+
+function base64UrlEncode(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary)
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+}
+
+async function signJwtHs256(
+  payload: Record<string, unknown>,
+  secret: string,
+): Promise<string> {
+  const header = { alg: 'HS256', typ: 'JWT' };
+  const encodedHeader = base64UrlEncode(encoder.encode(JSON.stringify(header)));
+  const encodedPayload = base64UrlEncode(encoder.encode(JSON.stringify(payload)));
+  const signingInput = `${encodedHeader}.${encodedPayload}`;
+
+  const cryptoKey = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+
+  const signature = await crypto.subtle.sign(
+    'HMAC',
+    cryptoKey,
+    encoder.encode(signingInput),
+  );
+
+  return `${signingInput}.${base64UrlEncode(new Uint8Array(signature))}`;
+}
+
+export interface LiveKitTokenParams {
+  roomName: string;
+  identity: string;
+  displayName: string;
+  avatarUrl: string | null;
+  ttlSeconds?: number;
+}
+
+/**
+ * Mints a short-lived LiveKit participant token strictly on the backend.
+ * Metadata carries ONLY non-PII `avatarUrl`; display name is set via `name`.
+ */
+export async function createLiveKitParticipantToken(
+  params: LiveKitTokenParams,
+): Promise<string> {
+  const env = getLiveKitEnv();
+  const now = Math.floor(Date.now() / 1000);
+  const ttl = params.ttlSeconds ?? 900; // 15-minute short-lived token
+
+  const payload = {
+    iss: env.livekitApiKey,
+    sub: params.identity,
+    nbf: now - 5,
+    exp: now + ttl,
+    jti: crypto.randomUUID(),
+    name: params.displayName,
+    metadata: JSON.stringify({
+      avatarUrl: params.avatarUrl,
+    }),
+    video: {
+      roomJoin: true,
+      room: params.roomName,
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: true,
+    },
+  };
+
+  return signJwtHs256(payload, env.livekitApiSecret);
+}
+
+/**
+ * Immediately disconnects a kicked participant via LiveKit RoomService Twirp API,
+ * terminating their active WebRTC session so they cannot continue media/chat.
+ */
+export async function removeLiveKitParticipant(
+  roomName: string,
+  identity: string,
+): Promise<void> {
+  const env = getLiveKitEnv();
+  const now = Math.floor(Date.now() / 1000);
+
+  const adminToken = await signJwtHs256(
+    {
+      iss: env.livekitApiKey,
+      nbf: now - 5,
+      exp: now + 60,
+      video: {
+        roomAdmin: true,
+        room: roomName,
+      },
+    },
+    env.livekitApiSecret,
+  );
+
+  const response = await fetch(
+    `${env.livekitHttpUrl}/twirp/livekit.RoomService/RemoveParticipant`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        room: roomName,
+        identity,
+      }),
+    },
+  );
+
+  // 404 / not_found is harmless if the participant already disconnected
+  if (!response.ok && response.status !== 404) {
+    const text = await response.text();
+    console.error('[livekit] RemoveParticipant failed:', response.status, text);
+  }
+}

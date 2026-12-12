@@ -1,0 +1,410 @@
+import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
+import { removeLiveKitParticipant } from '../_shared/livekit.ts';
+import { enforceRateLimit } from '../_shared/rateLimit.ts';
+import { broadcastRealtimeEvent } from '../_shared/realtime.ts';
+import {
+  createAdminSupabaseClient,
+  createUserSupabaseClient,
+} from '../_shared/supabaseClient.ts';
+
+type VotePayload =
+  | { action: 'initiate'; roomId: string; targetUserId: string }
+  | { action: 'cast'; voteId: string; choice: 'yes' | 'no' }
+  | { action: 'resolve'; voteId: string };
+
+const INITIATE_COOLDOWN_MS = 120_000; // 2 minutes per initiator per room
+const VOTE_DURATION_MS = 30_000; // 30-second democratic vote window
+
+Deno.serve(async (req: Request): Promise<Response> => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders });
+  }
+
+  if (req.method !== 'POST') {
+    return jsonResponse({ error: 'Method not allowed' }, 405);
+  }
+
+  try {
+    const authHeader = req.headers.get('Authorization');
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return jsonResponse({ error: 'Unauthorized' }, 401);
+    }
+
+    const userClient = createUserSupabaseClient(authHeader);
+    const {
+      data: { user },
+      error: authError,
+    } = await userClient.auth.getUser();
+
+    if (authError || !user) {
+      return jsonResponse({ error: 'Unauthorized' }, 401);
+    }
+
+    const rateLimitRes = await enforceRateLimit(
+      user.id,
+      'group-study-vote',
+      15,
+      60,
+    );
+    if (rateLimitRes) {
+      return rateLimitRes;
+    }
+
+    const body = (await req.json()) as VotePayload;
+    const adminClient = createAdminSupabaseClient();
+
+    if (body.action === 'initiate') {
+      const { roomId, targetUserId } = body;
+      if (!roomId || !targetUserId) {
+        return jsonResponse(
+          { error: 'roomId and targetUserId are required' },
+          400,
+        );
+      }
+      if (targetUserId === user.id) {
+        return jsonResponse(
+          { error: 'You cannot start a removal vote against yourself' },
+          400,
+        );
+      }
+
+      // Verify both caller and target are active members of the room
+      const { data: members } = await adminClient
+        .from('study_room_members')
+        .select('user_id')
+        .eq('room_id', roomId);
+
+      const memberIds = (members ?? []).map((m) => m.user_id);
+      if (!memberIds.includes(user.id) || !memberIds.includes(targetUserId)) {
+        return jsonResponse(
+          { error: 'Both users must be active members of this room' },
+          403,
+        );
+      }
+
+      if (memberIds.length < 2) {
+        return jsonResponse(
+          { error: 'At least 2 active members are required to vote' },
+          400,
+        );
+      }
+
+      // Rate-limit: 1 vote initiation per initiator every 2 minutes in a room
+      const cooldownSince = new Date(
+        Date.now() - INITIATE_COOLDOWN_MS,
+      ).toISOString();
+      const { data: recentVotes } = await adminClient
+        .from('kick_votes')
+        .select('id')
+        .eq('room_id', roomId)
+        .eq('initiator_user_id', user.id)
+        .gte('created_at', cooldownSince)
+        .limit(1);
+
+      if (recentVotes && recentVotes.length > 0) {
+        return jsonResponse(
+          { error: 'Please wait before initiating another vote' },
+          429,
+        );
+      }
+
+      // Prevent duplicate concurrent votes against the same target
+      const nowIso = new Date().toISOString();
+      const { data: existingOpenVote } = await adminClient
+        .from('kick_votes')
+        .select('id')
+        .eq('room_id', roomId)
+        .eq('target_user_id', targetUserId)
+        .eq('status', 'open')
+        .gt('expires_at', nowIso)
+        .maybeSingle();
+
+      if (existingOpenVote) {
+        return jsonResponse(
+          { error: 'A removal vote is already active for this participant' },
+          409,
+        );
+      }
+
+      const expiresAt = new Date(Date.now() + VOTE_DURATION_MS).toISOString();
+
+      const { data: vote, error: insertError } = await adminClient
+        .from('kick_votes')
+        .insert({
+          room_id: roomId,
+          target_user_id: targetUserId,
+          initiator_user_id: user.id,
+          status: 'open',
+          active_member_count: memberIds.length,
+          yes_count: 1,
+          expires_at: expiresAt,
+        })
+        .select('id, room_id, target_user_id, status, active_member_count, yes_count, expires_at')
+        .single();
+
+      if (insertError || !vote) {
+        return jsonResponse({ error: 'Unable to start vote' }, 500);
+      }
+
+      await adminClient.from('kick_vote_ballots').insert({
+        vote_id: vote.id,
+        voter_user_id: user.id,
+        choice: 'yes',
+      });
+
+      const { data: targetProfile } = await adminClient
+        .from('profiles')
+        .select('display_name')
+        .eq('id', targetUserId)
+        .maybeSingle();
+
+      const targetDisplayName = targetProfile?.display_name ?? 'Participant';
+
+      // Broadcast ANONYMOUSLY (never include initiator_user_id)
+      await broadcastRealtimeEvent(`room:${roomId}`, 'kick_vote_started', {
+        voteId: vote.id,
+        roomId: vote.room_id,
+        targetUserId: vote.target_user_id,
+        targetDisplayName,
+        yesCount: vote.yes_count,
+        activeMemberCount: vote.active_member_count,
+        expiresAt: vote.expires_at,
+      });
+
+      return jsonResponse({
+        voteId: vote.id,
+        status: vote.status,
+        yesCount: vote.yes_count,
+        activeMemberCount: vote.active_member_count,
+        expiresAt: vote.expires_at,
+      });
+    }
+
+    if (body.action === 'cast') {
+      const { voteId, choice } = body;
+      if (!voteId || (choice !== 'yes' && choice !== 'no')) {
+        return jsonResponse(
+          { error: 'voteId and valid choice are required' },
+          400,
+        );
+      }
+
+      const { data: vote } = await adminClient
+        .from('kick_votes')
+        .select('id, room_id, target_user_id, status, active_member_count, expires_at')
+        .eq('id', voteId)
+        .maybeSingle();
+
+      if (!vote || vote.status !== 'open') {
+        return jsonResponse({ error: 'Vote is no longer open' }, 409);
+      }
+
+      if (new Date(vote.expires_at).getTime() <= Date.now()) {
+        await adminClient
+          .from('kick_votes')
+          .update({ status: 'expired', resolved_at: new Date().toISOString() })
+          .eq('id', voteId)
+          .eq('status', 'open');
+
+        await broadcastRealtimeEvent(`room:${vote.room_id}`, 'kick_vote_expired', {
+          voteId: vote.id,
+          targetUserId: vote.target_user_id,
+        });
+        return jsonResponse({ error: 'Vote has expired' }, 410);
+      }
+
+      if (vote.target_user_id === user.id) {
+        return jsonResponse(
+          { error: 'You cannot vote in a removal poll targeting yourself' },
+          403,
+        );
+      }
+
+      const { data: membership } = await adminClient
+        .from('study_room_members')
+        .select('user_id')
+        .eq('room_id', vote.room_id)
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+      if (!membership) {
+        return jsonResponse({ error: 'Not an active room member' }, 403);
+      }
+
+      const { error: ballotError } = await adminClient
+        .from('kick_vote_ballots')
+        .insert({
+          vote_id: voteId,
+          voter_user_id: user.id,
+          choice,
+        });
+
+      if (ballotError) {
+        if (ballotError.code === '23505') {
+          return jsonResponse({ error: 'You have already voted' }, 409);
+        }
+        return jsonResponse({ error: 'Failed to record vote' }, 500);
+      }
+
+      const { count: yesTotal } = await adminClient
+        .from('kick_vote_ballots')
+        .select('*', { count: 'exact', head: true })
+        .eq('vote_id', voteId)
+        .eq('choice', 'yes');
+
+      const yesCount = yesTotal ?? 0;
+
+      const { data: targetProfile } = await adminClient
+        .from('profiles')
+        .select('display_name')
+        .eq('id', vote.target_user_id)
+        .maybeSingle();
+
+      const targetDisplayName = targetProfile?.display_name ?? 'Participant';
+
+      // Strict >50% majority check within 30 seconds
+      if (yesCount * 2 > vote.active_member_count) {
+        const resolvedAt = new Date().toISOString();
+
+        await adminClient
+          .from('kick_votes')
+          .update({
+            yes_count: yesCount,
+            status: 'passed',
+            resolved_at: resolvedAt,
+          })
+          .eq('id', voteId);
+
+        // 1. Add to session `room_bans` so they cannot rejoin
+        await adminClient.from('room_bans').upsert(
+          {
+            room_id: vote.room_id,
+            banned_user_id: vote.target_user_id,
+            reason: 'democratic_vote',
+          },
+          { onConflict: 'room_id,banned_user_id' },
+        );
+
+        // 2. Remove from active room membership
+        await adminClient
+          .from('study_room_members')
+          .delete()
+          .eq('room_id', vote.room_id)
+          .eq('user_id', vote.target_user_id);
+
+        // 3. Immediately disconnect & revoke LiveKit session
+        const { data: room } = await adminClient
+          .from('study_rooms')
+          .select('livekit_room_name')
+          .eq('id', vote.room_id)
+          .maybeSingle();
+
+        if (room?.livekit_room_name) {
+          await removeLiveKitParticipant(
+            room.livekit_room_name,
+            vote.target_user_id,
+          );
+        }
+
+        await Promise.all([
+          broadcastRealtimeEvent(`room:${vote.room_id}`, 'kick_vote_passed', {
+            voteId: vote.id,
+            targetUserId: vote.target_user_id,
+            targetDisplayName,
+            yesCount,
+            activeMemberCount: vote.active_member_count,
+          }),
+          broadcastRealtimeEvent(`room:${vote.room_id}`, 'room_members_changed', {
+            roomId: vote.room_id,
+          }),
+        ]);
+
+        return jsonResponse({
+          voteId: vote.id,
+          status: 'passed',
+          yesCount,
+          activeMemberCount: vote.active_member_count,
+        });
+      }
+
+      await adminClient
+        .from('kick_votes')
+        .update({ yes_count: yesCount })
+        .eq('id', voteId);
+
+      await broadcastRealtimeEvent(`room:${vote.room_id}`, 'kick_vote_updated', {
+        voteId: vote.id,
+        roomId: vote.room_id,
+        targetUserId: vote.target_user_id,
+        targetDisplayName,
+        yesCount,
+        activeMemberCount: vote.active_member_count,
+        expiresAt: vote.expires_at,
+      });
+
+      return jsonResponse({
+        voteId: vote.id,
+        status: 'open',
+        yesCount,
+        activeMemberCount: vote.active_member_count,
+        expiresAt: vote.expires_at,
+      });
+    }
+
+    if (body.action === 'resolve') {
+      const { voteId } = body;
+      if (!voteId) {
+        return jsonResponse({ error: 'voteId is required' }, 400);
+      }
+
+      const { data: vote } = await adminClient
+        .from('kick_votes')
+        .select('id, room_id, target_user_id, status, expires_at')
+        .eq('id', voteId)
+        .maybeSingle();
+
+      if (!vote) {
+        return jsonResponse({ error: 'Vote not found' }, 404);
+      }
+
+      const { data: membership } = await adminClient
+        .from('study_room_members')
+        .select('user_id')
+        .eq('room_id', vote.room_id)
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+      if (!membership) {
+        return jsonResponse({ error: 'Forbidden' }, 403);
+      }
+
+      if (
+        vote.status === 'open' &&
+        new Date(vote.expires_at).getTime() <= Date.now()
+      ) {
+        await adminClient
+          .from('kick_votes')
+          .update({ status: 'expired', resolved_at: new Date().toISOString() })
+          .eq('id', voteId)
+          .eq('status', 'open');
+
+        await broadcastRealtimeEvent(`room:${vote.room_id}`, 'kick_vote_expired', {
+          voteId: vote.id,
+          targetUserId: vote.target_user_id,
+        });
+
+        return jsonResponse({ voteId: vote.id, status: 'expired' });
+      }
+
+      return jsonResponse({ voteId: vote.id, status: vote.status });
+    }
+
+    return jsonResponse({ error: 'Unsupported action' }, 400);
+  } catch (err) {
+    console.error(
+      '[group-study-vote] error:',
+      err instanceof Error ? err.message : 'unknown',
+    );
+    return jsonResponse({ error: 'Internal server error' }, 500);
+  }
+});
