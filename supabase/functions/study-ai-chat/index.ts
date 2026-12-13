@@ -1,12 +1,15 @@
 import {
-  corsHeaders,
+  handleCorsPreflight,
   isUuid,
   jsonResponse,
   parseJsonBody,
 } from '../_shared/cors.ts';
 import { getEdgeEnv } from '../_shared/env.ts';
 import { enforceRateLimit } from '../_shared/rateLimit.ts';
-import { sanitizeForLlmPrompt } from '../_shared/sanitize.ts';
+import {
+  sanitizeForLlmPrompt,
+  sanitizePlainText,
+} from '../_shared/sanitize.ts';
 import { createUserSupabaseClient } from '../_shared/supabaseClient.ts';
 
 interface StudyAIChatPayload {
@@ -16,11 +19,11 @@ interface StudyAIChatPayload {
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return handleCorsPreflight(req);
   }
 
   if (req.method !== 'POST') {
-    return jsonResponse({ error: 'Method not allowed' }, 405);
+    return jsonResponse({ error: 'Method not allowed' }, 405, undefined, req);
   }
 
   try {
@@ -29,6 +32,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return jsonResponse(
         { error: 'Missing or invalid authorization token' },
         401,
+        undefined,
+        req,
       );
     }
 
@@ -39,7 +44,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     } = await supabase.auth.getUser();
 
     if (authError || !user) {
-      return jsonResponse({ error: 'Unauthorized' }, 401);
+      return jsonResponse({ error: 'Unauthorized' }, 401, undefined, req);
     }
 
     const rateLimitRes = await enforceRateLimit(
@@ -47,6 +52,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       'study-ai-chat',
       30,
       600,
+      req,
     );
     if (rateLimitRes) {
       return rateLimitRes;
@@ -64,6 +70,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return jsonResponse(
         { error: 'Prompt must be between 1 and 4000 characters' },
         400,
+        undefined,
+        req,
       );
     }
 
@@ -72,7 +80,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (body.sessionId !== undefined && body.sessionId !== null) {
       if (!isUuid(body.sessionId)) {
-        return jsonResponse({ error: 'Invalid sessionId' }, 400);
+        return jsonResponse({ error: 'Invalid sessionId' }, 400, undefined, req);
       }
       const sid = body.sessionId.trim();
       const { data: sessionRow, error: sessionErr } = await supabase
@@ -83,7 +91,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .maybeSingle();
 
       if (sessionErr || !sessionRow) {
-        return jsonResponse({ error: 'Study session not found' }, 404);
+        return jsonResponse({ error: 'Study session not found' }, 404, undefined, req);
       }
       validatedSessionId = sessionRow.id;
       const contextSource =
@@ -105,7 +113,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .maybeSingle();
 
     if (profileError) {
-      return jsonResponse({ error: 'Unable to load learner context' }, 500);
+      return jsonResponse({ error: 'Unable to load learner context' }, 500, undefined, req);
     }
 
     const env = getEdgeEnv();
@@ -138,25 +146,26 @@ Deno.serve(async (req: Request): Promise<Response> => {
     });
 
     if (!aiResponse.ok) {
-      return jsonResponse({ error: 'AI service unavailable' }, 502);
+      return jsonResponse({ error: 'AI service unavailable' }, 502, undefined, req);
     }
 
     const completion = (await aiResponse.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };
-    const reply = completion.choices?.[0]?.message?.content?.trim();
+    const rawReply = completion.choices?.[0]?.message?.content?.trim();
+    const reply = rawReply ? sanitizePlainText(rawReply, 8000) : '';
 
     if (!reply) {
-      return jsonResponse({ error: 'Empty response from AI provider' }, 502);
+      return jsonResponse({ error: 'Empty response from AI provider' }, 502, undefined, req);
     }
 
     return jsonResponse({
       reply,
       sessionId: validatedSessionId,
-    });
+    }, 200, undefined, req);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Internal server error';
     console.error('[study-ai-chat] error:', message);
-    return jsonResponse({ error: 'Internal server error' }, 500);
+    return jsonResponse({ error: 'Internal server error' }, 500, undefined, req);
   }
 });

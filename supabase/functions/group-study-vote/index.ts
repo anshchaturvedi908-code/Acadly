@@ -1,5 +1,5 @@
 import {
-  corsHeaders,
+  handleCorsPreflight,
   isUuid,
   jsonResponse,
   parseJsonBody,
@@ -22,17 +22,17 @@ const VOTE_DURATION_MS = 30_000; // 30-second democratic vote window
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return handleCorsPreflight(req);
   }
 
   if (req.method !== 'POST') {
-    return jsonResponse({ error: 'Method not allowed' }, 405);
+    return jsonResponse({ error: 'Method not allowed' }, 405, undefined, req);
   }
 
   try {
     const authHeader = req.headers.get('Authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return jsonResponse({ error: 'Unauthorized' }, 401);
+      return jsonResponse({ error: 'Unauthorized' }, 401, undefined, req);
     }
 
     const userClient = createUserSupabaseClient(authHeader);
@@ -42,7 +42,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     } = await userClient.auth.getUser();
 
     if (authError || !user) {
-      return jsonResponse({ error: 'Unauthorized' }, 401);
+      return jsonResponse({ error: 'Unauthorized' }, 401, undefined, req);
     }
 
     const rateLimitRes = await enforceRateLimit(
@@ -50,6 +50,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       'group-study-vote',
       15,
       60,
+      req,
     );
     if (rateLimitRes) {
       return rateLimitRes;
@@ -67,6 +68,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return jsonResponse(
           { error: 'Valid roomId and targetUserId are required' },
           400,
+          undefined,
+          req,
         );
       }
       const roomId = body.roomId.trim();
@@ -76,6 +79,26 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return jsonResponse(
           { error: 'You cannot start a removal vote against yourself' },
           400,
+          undefined,
+          req,
+        );
+      }
+
+      const { data: room } = await adminClient
+        .from('study_rooms')
+        .select('id, status, active_until')
+        .eq('id', roomId)
+        .maybeSingle();
+
+      const roomExpired = Boolean(
+        room?.active_until && new Date(room.active_until).getTime() <= Date.now(),
+      );
+      if (!room || room.status !== 'active' || roomExpired) {
+        return jsonResponse(
+          { error: 'Study room is no longer active' },
+          404,
+          undefined,
+          req,
         );
       }
 
@@ -90,6 +113,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return jsonResponse(
           { error: 'Both users must be active members of this room' },
           403,
+          undefined,
+          req,
         );
       }
 
@@ -102,6 +127,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
               'At least 3 active members are required to hold a >50% majority vote',
           },
           400,
+          undefined,
+          req,
         );
       }
 
@@ -121,6 +148,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return jsonResponse(
           { error: 'Please wait before initiating another vote' },
           429,
+          undefined,
+          req,
         );
       }
 
@@ -139,6 +168,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return jsonResponse(
           { error: 'A removal vote is already active for this participant' },
           409,
+          undefined,
+          req,
         );
       }
 
@@ -165,9 +196,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
           return jsonResponse(
             { error: 'A removal vote is already active for this participant' },
             409,
+            undefined,
+            req,
           );
         }
-        return jsonResponse({ error: 'Unable to start vote' }, 500);
+        return jsonResponse({ error: 'Unable to start vote' }, 500, undefined, req);
       }
 
       const { error: ballotErr } = await adminClient
@@ -180,7 +213,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       if (ballotErr) {
         await adminClient.from('kick_votes').delete().eq('id', vote.id);
-        return jsonResponse({ error: 'Unable to record initial ballot' }, 500);
+        return jsonResponse({ error: 'Unable to record initial ballot' }, 500, undefined, req);
       }
 
       const { data: targetProfile } = await adminClient
@@ -208,7 +241,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         yesCount: vote.yes_count,
         activeMemberCount: vote.active_member_count,
         expiresAt: vote.expires_at,
-      });
+      }, 200, undefined, req);
     }
 
     if (body.action === 'cast') {
@@ -217,6 +250,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return jsonResponse(
           { error: 'Valid voteId and choice are required' },
           400,
+          undefined,
+          req,
         );
       }
       const voteId = body.voteId.trim();
@@ -230,7 +265,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .maybeSingle();
 
       if (!vote || vote.status !== 'open') {
-        return jsonResponse({ error: 'Vote is no longer open' }, 409);
+        return jsonResponse({ error: 'Vote is no longer open' }, 409, undefined, req);
       }
 
       if (new Date(vote.expires_at).getTime() <= Date.now()) {
@@ -252,14 +287,30 @@ Deno.serve(async (req: Request): Promise<Response> => {
             },
           );
         }
-        return jsonResponse({ error: 'Vote has expired' }, 410);
+        return jsonResponse({ error: 'Vote has expired' }, 410, undefined, req);
       }
 
       if (vote.target_user_id === user.id) {
         return jsonResponse(
           { error: 'You cannot vote in a removal poll targeting yourself' },
           403,
+          undefined,
+          req,
         );
+      }
+
+      const { data: room } = await adminClient
+        .from('study_rooms')
+        .select('status, active_until')
+        .eq('id', vote.room_id)
+        .maybeSingle();
+
+      if (
+        !room ||
+        room.status !== 'active' ||
+        (room.active_until && new Date(room.active_until).getTime() <= Date.now())
+      ) {
+        return jsonResponse({ error: 'Study room is no longer active' }, 409, undefined, req);
       }
 
       const { data: membership } = await adminClient
@@ -270,7 +321,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .maybeSingle();
 
       if (!membership) {
-        return jsonResponse({ error: 'Not an active room member' }, 403);
+        return jsonResponse({ error: 'Not an active room member' }, 403, undefined, req);
       }
 
       const { error: ballotError } = await adminClient
@@ -283,9 +334,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       if (ballotError) {
         if (ballotError.code === '23505') {
-          return jsonResponse({ error: 'You have already voted' }, 409);
+          return jsonResponse({ error: 'You have already voted' }, 409, undefined, req);
         }
-        return jsonResponse({ error: 'Failed to record vote' }, 500);
+        return jsonResponse({ error: 'Failed to record vote' }, 500, undefined, req);
       }
 
       const { count: yesTotal } = await adminClient
@@ -321,7 +372,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           .maybeSingle();
 
         if (voteUpdateError) {
-          return jsonResponse({ error: 'Unable to finalize vote result' }, 500);
+          return jsonResponse({ error: 'Unable to finalize vote result' }, 500, undefined, req);
         }
 
         if (!closedVote) {
@@ -330,7 +381,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
             status: 'passed',
             yesCount,
             activeMemberCount: vote.active_member_count,
-          });
+          }, 200, undefined, req);
         }
 
         // 1. Add to session `room_bans` so victim cannot rejoin
@@ -343,7 +394,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           { onConflict: 'room_id,banned_user_id' },
         );
         if (banErr) {
-          return jsonResponse({ error: 'Unable to enforce session ban' }, 500);
+          return jsonResponse({ error: 'Unable to enforce session ban' }, 500, undefined, req);
         }
 
         // 2. Remove from active room & reset their matchmaking queue via leave RPC
@@ -354,16 +405,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
         });
 
         // 3. Immediately disconnect & revoke LiveKit session
-        const { data: room } = await adminClient
+        const { data: roomInfo } = await adminClient
           .from('study_rooms')
           .select('livekit_room_name')
           .eq('id', vote.room_id)
           .maybeSingle();
 
-        if (room?.livekit_room_name) {
+        if (roomInfo?.livekit_room_name) {
           try {
             await removeLiveKitParticipant(
-              room.livekit_room_name,
+              roomInfo.livekit_room_name,
               vote.target_user_id,
             );
           } catch (err) {
@@ -394,7 +445,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           status: 'passed',
           yesCount,
           activeMemberCount: vote.active_member_count,
-        });
+        }, 200, undefined, req);
       }
 
       const { error: countErr } = await adminClient
@@ -403,7 +454,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .eq('id', voteId);
 
       if (countErr) {
-        return jsonResponse({ error: 'Unable to update ballot tally' }, 500);
+        return jsonResponse({ error: 'Unable to update ballot tally' }, 500, undefined, req);
       }
 
       await broadcastRealtimeEvent(`room:${vote.room_id}`, 'kick_vote_updated', {
@@ -422,12 +473,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
         yesCount,
         activeMemberCount: vote.active_member_count,
         expiresAt: vote.expires_at,
-      });
+      }, 200, undefined, req);
     }
 
     if (body.action === 'resolve') {
       if (!isUuid(body.voteId)) {
-        return jsonResponse({ error: 'Valid voteId is required' }, 400);
+        return jsonResponse({ error: 'Valid voteId is required' }, 400, undefined, req);
       }
       const voteId = body.voteId.trim();
 
@@ -438,7 +489,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .maybeSingle();
 
       if (!vote) {
-        return jsonResponse({ error: 'Vote not found' }, 404);
+        return jsonResponse({ error: 'Vote not found' }, 404, undefined, req);
       }
 
       const { data: membership } = await adminClient
@@ -449,7 +500,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .maybeSingle();
 
       if (!membership) {
-        return jsonResponse({ error: 'Forbidden' }, 403);
+        return jsonResponse({ error: 'Forbidden' }, 403, undefined, req);
       }
 
       if (
@@ -475,18 +526,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
           );
         }
 
-        return jsonResponse({ voteId: vote.id, status: 'expired' });
+        return jsonResponse({ voteId: vote.id, status: 'expired' }, 200, undefined, req);
       }
 
-      return jsonResponse({ voteId: vote.id, status: vote.status });
+      return jsonResponse({ voteId: vote.id, status: vote.status }, 200, undefined, req);
     }
 
-    return jsonResponse({ error: 'Unsupported action' }, 400);
+    return jsonResponse({ error: 'Unsupported action' }, 400, undefined, req);
   } catch (err) {
     console.error(
       '[group-study-vote] error:',
       err instanceof Error ? err.message : 'unknown',
     );
-    return jsonResponse({ error: 'Internal server error' }, 500);
+    return jsonResponse({ error: 'Internal server error' }, 500, undefined, req);
   }
 });

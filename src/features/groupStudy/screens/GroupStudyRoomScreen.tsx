@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 
 import { useAuth, useMyProfile } from '@features/auth';
-import { redactErrorForUser } from '@shared/security';
+import { isUuid, redactErrorForUser } from '@shared/security';
 import {
   Button,
   Screen,
@@ -39,7 +39,8 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
 
   const { colors } = useTheme();
   const styles = useThemeStyles(createStyles);
-  const roomId = route.params?.roomId ?? '';
+  const rawRoomId = route.params?.roomId ?? '';
+  const roomId = isUuid(rawRoomId) ? rawRoomId.trim() : '';
   const { userId } = useAuth();
   const { data: myProfile } = useMyProfile(userId);
   const myDisplayName = myProfile?.display_name ?? 'Learner';

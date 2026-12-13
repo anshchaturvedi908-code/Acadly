@@ -2,6 +2,7 @@ import * as FileSystem from 'expo-file-system';
 import { Platform } from 'react-native';
 
 import { EdgeFunctionError, invokeEdgeFunction, supabase } from '@shared/api';
+import { isUuid } from '@shared/security';
 
 import type {
   FocusPreferences,
@@ -17,6 +18,13 @@ const SESSION_SUMMARY_COLUMNS =
   'id, title, study_niche, duration_minutes, subject_topic, source_type, source_file_name, status, started_at, ends_at, completed_at, quiz_score, weak_areas, created_at' as const;
 
 const DEFAULT_WHITELIST = ['phone', 'messages', 'calculator', 'emergency'];
+const ALLOWED_WHITELIST_IDS = new Set([
+  'phone',
+  'messages',
+  'calculator',
+  'emergency',
+  'clock',
+]);
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 function base64ToUint8Array(base64: string): Uint8Array {
@@ -107,17 +115,15 @@ export async function createStudySessionWithMaterial(
 
 export async function abandonStudySession(
   sessionId: string,
-  userId: string,
+  _userId: string,
 ): Promise<void> {
-  const { error } = await supabase
-    .from('study_ai_sessions')
-    .update({
-      status: 'abandoned',
-      study_context: null,
-    })
-    .eq('id', sessionId)
-    .eq('user_id', userId)
-    .eq('status', 'active');
+  if (!isUuid(sessionId)) {
+    throw new EdgeFunctionError('Invalid study session ID.', 400, true);
+  }
+
+  const { error } = await supabase.rpc('abandon_study_session', {
+    p_session_id: sessionId.trim(),
+  });
 
   if (error) {
     throw error;
@@ -144,10 +150,14 @@ export async function fetchStudySessions(
 export async function fetchStudySessionById(
   sessionId: string,
 ): Promise<StudySessionSummary | null> {
+  if (!isUuid(sessionId)) {
+    return null;
+  }
+
   const { data, error } = await supabase
     .from('study_ai_sessions')
     .select(SESSION_SUMMARY_COLUMNS)
-    .eq('id', sessionId)
+    .eq('id', sessionId.trim())
     .maybeSingle();
 
   if (error) {
@@ -160,9 +170,13 @@ export async function fetchStudySessionById(
 export async function generatePostSessionQuiz(
   sessionId: string,
 ): Promise<GeneratedQuizResponse> {
+  if (!isUuid(sessionId)) {
+    throw new EdgeFunctionError('Invalid study session ID.', 400, true);
+  }
+
   return invokeEdgeFunction<GeneratedQuizResponse>('study-ai-quiz', {
     action: 'generate',
-    sessionId,
+    sessionId: sessionId.trim(),
   });
 }
 
@@ -170,9 +184,13 @@ export async function submitPostSessionQuiz(
   sessionId: string,
   answers: Record<string, QuizQuestionAnswerInput>,
 ): Promise<QuizSubmissionResult> {
+  if (!isUuid(sessionId)) {
+    throw new EdgeFunctionError('Invalid study session ID.', 400, true);
+  }
+
   return invokeEdgeFunction<QuizSubmissionResult>('study-ai-quiz', {
     action: 'submit',
-    sessionId,
+    sessionId: sessionId.trim(),
     answers,
   });
 }
@@ -207,7 +225,8 @@ export async function saveFocusPreferences(
   whitelistedApps: string[],
   strictModeEnabled: boolean,
 ): Promise<FocusPreferences> {
-  const normalized = Array.from(new Set([...whitelistedApps, 'emergency']));
+  const filtered = whitelistedApps.filter((id) => ALLOWED_WHITELIST_IDS.has(id));
+  const normalized = Array.from(new Set([...filtered, 'emergency']));
 
   const { data, error } = await supabase
     .from('focus_mode_preferences')

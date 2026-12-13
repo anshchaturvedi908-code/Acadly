@@ -19,6 +19,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { queryKeys, supabase } from '@shared/api';
 import {
   isHttpsUrl,
+  isUuid,
   redactErrorForUser,
   sanitizePlainText,
 } from '@shared/security';
@@ -92,16 +93,18 @@ export function useGroupStudyRoom(
   const [hasVotedOnCurrent, setHasVotedOnCurrent] = useState(false);
   const [chatMessages, setChatMessages] = useState<RoomChatMessage[]>([]);
 
+  const validRoomId = isUuid(roomId);
+
   const { data: roomDetails } = useQuery({
     queryKey: queryKeys.groupStudy.room(roomId),
     queryFn: () => fetchRoomDetails(roomId),
-    enabled: Boolean(roomId),
+    enabled: validRoomId,
   });
 
   const { data: roomMembers = [] } = useQuery({
     queryKey: queryKeys.groupStudy.roomMembers(roomId),
     queryFn: () => fetchRoomMembersWithProfiles(roomId),
-    enabled: Boolean(roomId),
+    enabled: validRoomId,
   });
 
   const memberProfileMap = useMemo(
@@ -161,7 +164,7 @@ export function useGroupStudyRoom(
 
   // Load any already-open anonymous vote on room join
   useEffect(() => {
-    if (!roomId || !userId) {
+    if (!validRoomId || !userId) {
       return;
     }
 
@@ -213,7 +216,7 @@ export function useGroupStudyRoom(
 
   // Connect to LiveKit once per (roomId, userId, connectAttempt) using short-lived backend JWT
   useEffect(() => {
-    if (!roomId || !userId) {
+    if (!validRoomId || !userId) {
       return;
     }
 
@@ -273,13 +276,19 @@ export function useGroupStudyRoom(
                 50,
               );
 
+              const parsedSentAt =
+                typeof decoded.sentAt === 'string' &&
+                !Number.isNaN(Date.parse(decoded.sentAt))
+                  ? decoded.sentAt
+                  : new Date().toISOString();
+
               setChatMessages((prev) => [
                 ...prev.slice(-99),
                 {
                   id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
                   senderDisplayName,
                   text: safeText,
-                  sentAt: decoded.sentAt ?? new Date().toISOString(),
+                  sentAt: parsedSentAt,
                   isLocal: false,
                 },
               ]);
@@ -344,17 +353,17 @@ export function useGroupStudyRoom(
       void room.disconnect();
       void AudioSession.stopAudioSession();
     };
-  }, [connectAttempt, roomId, userId]);
+  }, [connectAttempt, roomId, userId, validRoomId]);
 
-  // Supabase Realtime channel for room membership & anonymous vote-to-kick
+  // Private Supabase Realtime channel for room membership & anonymous vote-to-kick
   useEffect(() => {
-    if (!roomId || !userId) {
+    if (!validRoomId || !userId) {
       return;
     }
 
     let isMounted = true;
     const channel = supabase
-      .channel(`room:${roomId}`)
+      .channel(`room:${roomId}`, { config: { private: true } })
       .on('broadcast', { event: 'room_members_changed' }, () => {
         if (!isMounted) {
           return;
@@ -405,10 +414,20 @@ export function useGroupStudyRoom(
         });
 
         if (payload?.targetUserId === userId) {
-          setKickedMessage(
-            'You were removed from this study session by a majority vote.',
-          );
-          void roomRef.current?.disconnect();
+          void supabase
+            .from('room_bans')
+            .select('id')
+            .eq('room_id', roomId)
+            .eq('banned_user_id', userId)
+            .maybeSingle()
+            .then(({ data: ban }) => {
+              if (isMounted && ban) {
+                setKickedMessage(
+                  'You were removed from this study session by a majority vote.',
+                );
+                void roomRef.current?.disconnect();
+              }
+            });
         }
       })
       .on('broadcast', { event: 'kick_vote_expired' }, () => {
@@ -424,7 +443,7 @@ export function useGroupStudyRoom(
       isMounted = false;
       void channel.unsubscribe().then(() => supabase.removeChannel(channel));
     };
-  }, [client, roomId, userId]);
+  }, [client, roomId, userId, validRoomId]);
 
   // Auto-resolve expired 30-second votes with jitter to prevent thundering herd
   useEffect(() => {

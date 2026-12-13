@@ -4,13 +4,11 @@ import {
   supabase,
 } from '@shared/api';
 import {
+  isUuid,
   profileUpdateSchema,
   type ProfileUpdateInput,
   type StudyNiche,
 } from '@shared/security';
-
-const MY_PROFILE_COLUMNS =
-  'id, display_name, study_niche, avatar_url, created_at, updated_at' as const;
 
 const PUBLIC_PROFILE_COLUMNS =
   'id, display_name, study_niche, avatar_url' as const;
@@ -21,10 +19,12 @@ export interface PublicProfilesPage {
 }
 
 export async function fetchMyProfile(userId: string): Promise<ProfileRow | null> {
+  if (!isUuid(userId)) {
+    return null;
+  }
+
   const { data, error } = await supabase
-    .from('profiles')
-    .select(MY_PROFILE_COLUMNS)
-    .eq('id', userId)
+    .rpc('get_my_profile')
     .maybeSingle();
 
   if (error) {
@@ -40,7 +40,7 @@ export async function upsertMyProfile(
 ): Promise<ProfileRow> {
   const parsed = profileUpdateSchema.parse(input);
 
-  const { data, error } = await supabase
+  const { error } = await supabase
     .from('profiles')
     .upsert(
       {
@@ -50,15 +50,18 @@ export async function upsertMyProfile(
         avatar_url: parsed.avatar_url ?? null,
       },
       { onConflict: 'id' },
-    )
-    .select(MY_PROFILE_COLUMNS)
-    .single();
+    );
 
   if (error) {
     throw error;
   }
 
-  return data;
+  const updated = await fetchMyProfile(userId);
+  if (!updated) {
+    throw new Error('Unable to load updated profile');
+  }
+
+  return updated;
 }
 
 /**

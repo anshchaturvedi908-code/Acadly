@@ -7,6 +7,7 @@ import {
   displayNameSchema,
   isHttpsUrl,
   isTrustedRedirectUri,
+  isUuid,
   passwordSchema,
   profileUpdateSchema,
   redactErrorForUser,
@@ -29,22 +30,35 @@ test('sanitizePlainText strips HTML tags and control characters while keeping ma
   assert.equal(sanitizePlainText(math, 100), 'sleep < 5 and stress > 4');
 });
 
-test('isHttpsUrl only accepts https scheme URLs', () => {
+test('isHttpsUrl only accepts https scheme URLs with public domains', () => {
   assert.equal(isHttpsUrl('https://cdn.example.com/avatar.png'), true);
   assert.equal(isHttpsUrl('http://cdn.example.com/avatar.png'), false);
   assert.equal(isHttpsUrl('javascript:alert(1)'), false);
+  assert.equal(isHttpsUrl('https://127.0.0.1/avatar.png'), false);
+  assert.equal(isHttpsUrl('https://169.254.169.254/latest'), false);
+  assert.equal(isHttpsUrl('https://localhost/avatar.png'), false);
+  assert.equal(isHttpsUrl('https://user:pass@cdn.example.com/a.png'), false);
   assert.equal(isHttpsUrl(null), false);
 });
 
-test('isTrustedRedirectUri only allows expected app scheme in production', () => {
+test('isTrustedRedirectUri only allows expected app scheme auth callback in production', () => {
   assert.equal(
     isTrustedRedirectUri('studysync://auth/callback?code=123', 'studysync'),
     true,
   );
   assert.equal(
+    isTrustedRedirectUri('studysync://evil/redirect?code=123', 'studysync'),
+    false,
+  );
+  assert.equal(
     isTrustedRedirectUri('https://evil.example.com/callback', 'studysync'),
     false,
   );
+  assert.equal(
+    isUuid('11111111-1111-4111-8111-111111111101'),
+    true,
+  );
+  assert.equal(isUuid('not-a-uuid'), false);
 });
 
 test('displayNameSchema supports Unicode and apostrophes while rejecting HTML', () => {

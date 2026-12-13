@@ -1,5 +1,5 @@
 import {
-  corsHeaders,
+  handleCorsPreflight,
   jsonResponse,
   parseJsonBody,
 } from '../_shared/cors.ts';
@@ -62,17 +62,17 @@ function isRealCalendarDate(isoDate: string): boolean {
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return handleCorsPreflight(req);
   }
 
   if (req.method !== 'POST') {
-    return jsonResponse({ error: 'Method not allowed' }, 405);
+    return jsonResponse({ error: 'Method not allowed' }, 405, undefined, req);
   }
 
   try {
     const authHeader = req.headers.get('Authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return jsonResponse({ error: 'Unauthorized' }, 401);
+      return jsonResponse({ error: 'Unauthorized' }, 401, undefined, req);
     }
 
     const userClient = createUserSupabaseClient(authHeader);
@@ -82,7 +82,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     } = await userClient.auth.getUser();
 
     if (authError || !user) {
-      return jsonResponse({ error: 'Unauthorized' }, 401);
+      return jsonResponse({ error: 'Unauthorized' }, 401, undefined, req);
     }
 
     const rateLimitRes = await enforceRateLimit(
@@ -90,6 +90,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       'wellbeing-log',
       20,
       600,
+      req,
     );
     if (rateLimitRes) {
       return rateLimitRes;
@@ -106,7 +107,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const requestedDays =
         body.days === undefined ? 14 : Number(body.days);
       if (!Number.isInteger(requestedDays) || requestedDays < 1 || requestedDays > 30) {
-        return jsonResponse({ error: 'days must be an integer between 1 and 30' }, 400);
+        return jsonResponse({ error: 'days must be an integer between 1 and 30' }, 400, undefined, req);
       }
 
       const nowMs = Date.now();
@@ -127,7 +128,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .order('log_date', { ascending: false });
 
       if (error) {
-        return jsonResponse({ error: 'Unable to load wellbeing logs' }, 500);
+        return jsonResponse({ error: 'Unable to load wellbeing logs' }, 500, undefined, req);
       }
 
       const logs = await Promise.all(
@@ -151,7 +152,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         })),
       );
 
-      return jsonResponse({ logs, daysLogged: logs.length });
+      return jsonResponse({ logs, daysLogged: logs.length }, 200, undefined, req);
     }
 
     if (body.action === 'upsert') {
@@ -164,7 +165,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         body.sleepHours < 0 ||
         body.sleepHours > 24
       ) {
-        return jsonResponse({ error: 'Invalid check-in metric values' }, 400);
+        return jsonResponse({ error: 'Invalid check-in metric values' }, 400, undefined, req);
       }
 
       if (
@@ -172,12 +173,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
         body.adaptiveScore !== null &&
         !isValidScore(body.adaptiveScore)
       ) {
-        return jsonResponse({ error: 'Invalid adaptive response score' }, 400);
+        return jsonResponse({ error: 'Invalid adaptive response score' }, 400, undefined, req);
       }
 
       const nowMs = Date.now();
       const localToday = toLocalDateString(nowMs, offsetMinutes);
       const localYesterday = toLocalDateString(nowMs - 86_400_000, offsetMinutes);
+      const utcYesterday = toLocalDateString(nowMs - 86_400_000, 0);
+      const utcTomorrow = toLocalDateString(nowMs + 86_400_000, 0);
 
       let logDate = localToday;
       if (body.logDate !== undefined) {
@@ -185,14 +188,19 @@ Deno.serve(async (req: Request): Promise<Response> => {
           typeof body.logDate !== 'string' ||
           !isRealCalendarDate(body.logDate)
         ) {
-          return jsonResponse({ error: 'Invalid logDate format' }, 400);
+          return jsonResponse({ error: 'Invalid logDate format' }, 400, undefined, req);
         }
-        // Only allow today or yesterday (clock-skew tolerance) so callers
-        // cannot forge 7 backdated days in seconds to bypass screening gates.
-        if (body.logDate !== localToday && body.logDate !== localYesterday) {
+        // Only allow today or yesterday (clock-skew tolerance) within global UTC bounds
+        if (
+          (body.logDate !== localToday && body.logDate !== localYesterday) ||
+          body.logDate < utcYesterday ||
+          body.logDate > utcTomorrow
+        ) {
           return jsonResponse(
             { error: 'Check-ins can only be logged for today' },
             400,
+            undefined,
+            req,
           );
         }
         logDate = body.logDate;
@@ -277,7 +285,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .single();
 
       if (upsertError || !saved) {
-        return jsonResponse({ error: 'Unable to save wellbeing log' }, 500);
+        return jsonResponse({ error: 'Unable to save wellbeing log' }, 500, undefined, req);
       }
 
       return jsonResponse({
@@ -297,15 +305,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
           createdAt: saved.created_at,
         },
         crisisKeywordFlagged,
-      });
+      }, 200, undefined, req);
     }
 
-    return jsonResponse({ error: 'Unsupported action' }, 400);
+    return jsonResponse({ error: 'Unsupported action' }, 400, undefined, req);
   } catch (err) {
     console.error(
       '[wellbeing-log] error:',
       err instanceof Error ? err.message : 'unknown',
     );
-    return jsonResponse({ error: 'Internal server error' }, 500);
+    return jsonResponse({ error: 'Internal server error' }, 500, undefined, req);
   }
 });

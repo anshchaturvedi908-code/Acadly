@@ -92,6 +92,22 @@ export function getWellbeingEncryptionKey(): string {
   return requireEnv('WELLBEING_ENCRYPTION_KEY');
 }
 
+export function getPreviousWellbeingEncryptionKey(): string | null {
+  const value = Deno.env.get('WELLBEING_ENCRYPTION_KEY_PREV')?.trim();
+  return value && value.length > 0 ? value : null;
+}
+
+export function getAllowedCorsOrigins(): string[] {
+  const raw = Deno.env.get('ALLOWED_ORIGINS')?.trim();
+  if (!raw) {
+    return [];
+  }
+  return raw
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+}
+
 export function getEdgeEnv(): SupabaseEnv & AiEnv {
   return {
     ...getSupabaseEnv(),

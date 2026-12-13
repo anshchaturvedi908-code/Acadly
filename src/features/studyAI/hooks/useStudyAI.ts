@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { queryKeys } from '@shared/api';
+import { isUuid } from '@shared/security';
 
 import {
   abandonStudySession,
@@ -31,7 +32,7 @@ export function useStudySession(sessionId: string) {
   return useQuery({
     queryKey: queryKeys.studyAI.session(sessionId),
     queryFn: () => fetchStudySessionById(sessionId),
-    enabled: Boolean(sessionId),
+    enabled: isUuid(sessionId),
   });
 }
 
@@ -72,7 +73,7 @@ export function usePostSessionQuiz(sessionId: string) {
   return useQuery({
     queryKey: queryKeys.studyAI.quiz(sessionId),
     queryFn: () => generatePostSessionQuiz(sessionId),
-    enabled: Boolean(sessionId),
+    enabled: isUuid(sessionId),
     staleTime: Infinity,
   });
 }

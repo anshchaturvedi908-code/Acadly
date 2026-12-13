@@ -1,5 +1,5 @@
 import {
-  corsHeaders,
+  handleCorsPreflight,
   isUuid,
   jsonResponse,
   parseJsonBody,
@@ -273,17 +273,17 @@ function evaluateQuizAnswers(
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return handleCorsPreflight(req);
   }
 
   if (req.method !== 'POST') {
-    return jsonResponse({ error: 'Method not allowed' }, 405);
+    return jsonResponse({ error: 'Method not allowed' }, 405, undefined, req);
   }
 
   try {
     const authHeader = req.headers.get('Authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return jsonResponse({ error: 'Unauthorized' }, 401);
+      return jsonResponse({ error: 'Unauthorized' }, 401, undefined, req);
     }
 
     const userClient = createUserSupabaseClient(authHeader);
@@ -293,7 +293,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     } = await userClient.auth.getUser();
 
     if (authError || !user) {
-      return jsonResponse({ error: 'Unauthorized' }, 401);
+      return jsonResponse({ error: 'Unauthorized' }, 401, undefined, req);
     }
 
     const parsedBody = await parseJsonBody<QuizPayload>(req);
@@ -302,13 +302,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
     const body = parsedBody.data;
     if (!isUuid(body.sessionId)) {
-      return jsonResponse({ error: 'Valid sessionId is required' }, 400);
+      return jsonResponse({ error: 'Valid sessionId is required' }, 400, undefined, req);
     }
     const sessionId = body.sessionId.trim();
+    const adminClient = createAdminSupabaseClient();
 
     if (body.action === 'generate') {
-      // Return existing quiz idempotently BEFORE burning quiz-generation quota
-      const { data: existingQuiz } = await userClient
+      // Use adminClient because direct client SELECT on study_ai_quizzes is revoked
+      // to prevent clients from reading answer keys before submitting.
+      const { data: existingQuiz } = await adminClient
         .from('study_ai_quizzes')
         .select('id, questions, user_answers, score, weak_areas, submitted_at')
         .eq('session_id', sessionId)
@@ -332,7 +334,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           score: existingQuiz.score,
           weakAreas: existingQuiz.weak_areas ?? [],
           results: review?.results,
-        });
+        }, 200, undefined, req);
       }
 
       const rateLimitRes = await enforceRateLimit(
@@ -340,6 +342,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         'study-ai-quiz-generate',
         10,
         3600,
+        req,
       );
       if (rateLimitRes) {
         return rateLimitRes;
@@ -353,7 +356,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .maybeSingle();
 
       if (sessionError || !session) {
-        return jsonResponse({ error: 'Study session not found' }, 404);
+        return jsonResponse({ error: 'Study session not found' }, 404, undefined, req);
       }
 
       const material = sanitizeForLlmPrompt(
@@ -402,7 +405,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       });
 
       if (!aiResponse.ok) {
-        return jsonResponse({ error: 'AI quiz service unavailable' }, 502);
+        return jsonResponse({ error: 'AI quiz service unavailable' }, 502, undefined, req);
       }
 
       const completion = (await aiResponse.json()) as {
@@ -410,7 +413,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       };
       const rawContent = completion.choices?.[0]?.message?.content;
       if (!rawContent) {
-        return jsonResponse({ error: 'Empty AI quiz response' }, 502);
+        return jsonResponse({ error: 'Empty AI quiz response' }, 502, undefined, req);
       }
 
       let questions: QuizQuestionRecord[];
@@ -418,10 +421,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
         const parsedJson = JSON.parse(stripMarkdownCodeFence(rawContent)) as unknown;
         questions = sanitizeQuestions(parsedJson);
       } catch {
-        return jsonResponse({ error: 'AI returned malformed quiz data' }, 502);
+        return jsonResponse({ error: 'AI returned malformed quiz data' }, 502, undefined, req);
       }
 
-      const adminClient = createAdminSupabaseClient();
       const { data: createdQuiz, error: quizInsertError } = await adminClient
         .from('study_ai_quizzes')
         .insert({
@@ -434,10 +436,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       if (quizInsertError || !createdQuiz) {
         if (quizInsertError?.code === '23505') {
-          const { data: raceQuiz } = await userClient
+          const { data: raceQuiz } = await adminClient
             .from('study_ai_quizzes')
             .select('id, questions, score, weak_areas, submitted_at')
             .eq('session_id', session.id)
+            .eq('user_id', user.id)
             .maybeSingle();
           if (raceQuiz) {
             return jsonResponse({
@@ -448,14 +451,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
               submitted: Boolean(raceQuiz.submitted_at),
               score: raceQuiz.score,
               weakAreas: raceQuiz.weak_areas ?? [],
-            });
+            }, 200, undefined, req);
           }
         }
-        return jsonResponse({ error: 'Failed to store generated quiz' }, 500);
+        return jsonResponse({ error: 'Failed to store generated quiz' }, 500, undefined, req);
       }
 
-      // Mark quiz ready and purge temporary raw study_context
-      const { error: sessionUpdateErr } = await userClient
+      // Mark quiz ready and purge temporary raw study_context via adminClient
+      const { error: sessionUpdateErr } = await adminClient
         .from('study_ai_sessions')
         .update({
           status: 'quiz_ready',
@@ -475,7 +478,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         quizId: createdQuiz.id,
         questions: toClientQuestions(questions),
         submitted: false,
-      });
+      }, 200, undefined, req);
     }
 
     if (body.action === 'submit') {
@@ -484,12 +487,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
         'study-ai-quiz-submit',
         20,
         3600,
+        req,
       );
       if (rateLimitRes) {
         return rateLimitRes;
       }
 
-      const { data: quiz, error: quizError } = await userClient
+      const { data: quiz, error: quizError } = await adminClient
         .from('study_ai_quizzes')
         .select('id, user_id, questions, submitted_at')
         .eq('session_id', sessionId)
@@ -497,13 +501,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .maybeSingle();
 
       if (quizError || !quiz) {
-        return jsonResponse({ error: 'Quiz not found for session' }, 404);
+        return jsonResponse({ error: 'Quiz not found for session' }, 404, undefined, req);
       }
 
       if (quiz.submitted_at) {
         return jsonResponse(
           { error: 'This quiz has already been submitted and graded' },
           409,
+          undefined,
+          req,
         );
       }
 
@@ -542,7 +548,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
 
       const completedAt = new Date().toISOString();
-      const adminClient = createAdminSupabaseClient();
 
       const [quizUpdateRes, sessionUpdateRes] = await Promise.all([
         adminClient
@@ -558,7 +563,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           .is('submitted_at', null)
           .select('id')
           .maybeSingle(),
-        userClient
+        adminClient
           .from('study_ai_sessions')
           .update({
             status: 'completed',
@@ -571,12 +576,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
       ]);
 
       if (quizUpdateRes.error || sessionUpdateRes.error) {
-        return jsonResponse({ error: 'Unable to save quiz results' }, 500);
+        return jsonResponse({ error: 'Unable to save quiz results' }, 500, undefined, req);
       }
       if (!quizUpdateRes.data) {
         return jsonResponse(
           { error: 'This quiz has already been submitted and graded' },
           409,
+          undefined,
+          req,
         );
       }
 
@@ -585,15 +592,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
         totalQuestions: questions.length,
         weakAreas,
         results,
-      });
+      }, 200, undefined, req);
     }
 
-    return jsonResponse({ error: 'Unsupported action' }, 400);
+    return jsonResponse({ error: 'Unsupported action' }, 400, undefined, req);
   } catch (err) {
     console.error(
       '[study-ai-quiz] error:',
       err instanceof Error ? err.message : 'unknown',
     );
-    return jsonResponse({ error: 'Internal server error' }, 500);
+    return jsonResponse({ error: 'Internal server error' }, 500, undefined, req);
   }
 });

@@ -416,7 +416,16 @@ export type Database = {
       };
     };
     Functions: {
-      [_ in never]: never;
+      abandon_study_session: {
+        Args: {
+          p_session_id: string;
+        };
+        Returns: undefined;
+      };
+      get_my_profile: {
+        Args: Record<string, never>;
+        Returns: ProfileRow[];
+      };
     };
     Enums: {
       study_niche: StudyNiche;

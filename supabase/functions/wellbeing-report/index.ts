@@ -1,5 +1,5 @@
 import {
-  corsHeaders,
+  handleCorsPreflight,
   jsonResponse,
   parseJsonBody,
   stripMarkdownCodeFence,
@@ -24,10 +24,7 @@ const DIAGNOSIS_CLAIM_REGEX =
 
 function sanitizeClinicalText(input: string, maxLength = 600): string {
   const cleaned = sanitizePlainText(input, maxLength);
-  if (DIAGNOSIS_CLAIM_REGEX.test(cleaned)) {
-    return cleaned.replace(DIAGNOSIS_CLAIM_REGEX, 'wellness indicator');
-  }
-  return cleaned;
+  return cleaned.replace(DIAGNOSIS_CLAIM_REGEX, 'wellness indicator');
 }
 
 const REPORT_JSON_SCHEMA = {
@@ -66,17 +63,17 @@ const REPORT_JSON_SCHEMA = {
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return handleCorsPreflight(req);
   }
 
   if (req.method !== 'POST') {
-    return jsonResponse({ error: 'Method not allowed' }, 405);
+    return jsonResponse({ error: 'Method not allowed' }, 405, undefined, req);
   }
 
   try {
     const authHeader = req.headers.get('Authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return jsonResponse({ error: 'Unauthorized' }, 401);
+      return jsonResponse({ error: 'Unauthorized' }, 401, undefined, req);
     }
 
     const userClient = createUserSupabaseClient(authHeader);
@@ -86,14 +83,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
     } = await userClient.auth.getUser();
 
     if (authError || !user) {
-      return jsonResponse({ error: 'Unauthorized' }, 401);
+      return jsonResponse({ error: 'Unauthorized' }, 401, undefined, req);
     }
 
     const parsedBody = await parseJsonBody<{
       windowDays?: number;
       timezoneOffsetMinutes?: number;
     }>(req);
-    const body = 'data' in parsedBody ? parsedBody.data : {};
+    if ('errorResponse' in parsedBody) {
+      return parsedBody.errorResponse;
+    }
+    const body = parsedBody.data;
 
     const requestedDays =
       body.windowDays === undefined ? 14 : Number(body.windowDays);
@@ -101,6 +101,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return jsonResponse(
         { error: 'windowDays must be an integer between 7 and 14' },
         400,
+        undefined,
+        req,
       );
     }
 
@@ -132,7 +134,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .order('log_date', { ascending: true });
 
     if (logsError) {
-      return jsonResponse({ error: 'Unable to load wellbeing logs' }, 500);
+      return jsonResponse({ error: 'Unable to load wellbeing logs' }, 500, undefined, req);
     }
 
     const entries = logs ?? [];
@@ -142,6 +144,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
           error: `At least 7 days of wellbeing check-ins are required to generate a report (${entries.length}/7 logged).`,
         },
         400,
+        undefined,
+        req,
       );
     }
 
@@ -151,6 +155,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       'wellbeing-report',
       3,
       86_400,
+      req,
     );
     if (rateLimitRes) {
       return rateLimitRes;
@@ -232,6 +237,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return jsonResponse(
         { error: 'Wellbeing analysis service unavailable' },
         502,
+        undefined,
+        req,
       );
     }
 
@@ -240,7 +247,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     };
     const rawContent = completion.choices?.[0]?.message?.content;
     if (!rawContent) {
-      return jsonResponse({ error: 'Empty screening report response' }, 502);
+      return jsonResponse({ error: 'Empty screening report response' }, 502, undefined, req);
     }
 
     let parsed: {
@@ -258,6 +265,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return jsonResponse(
         { error: 'Wellbeing service returned malformed screening data' },
         502,
+        undefined,
+        req,
       );
     }
 
@@ -316,15 +325,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .single();
 
     if (saveError || !savedReport) {
-      return jsonResponse({ error: 'Unable to save screening report' }, 500);
+      return jsonResponse({ error: 'Unable to save screening report' }, 500, undefined, req);
     }
 
-    return jsonResponse({ report: savedReport });
+    return jsonResponse({ report: savedReport }, 200, undefined, req);
   } catch (err) {
     console.error(
       '[wellbeing-report] error:',
       err instanceof Error ? err.message : 'unknown',
     );
-    return jsonResponse({ error: 'Internal server error' }, 500);
+    return jsonResponse({ error: 'Internal server error' }, 500, undefined, req);
   }
 });

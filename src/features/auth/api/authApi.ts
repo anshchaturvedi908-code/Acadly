@@ -104,20 +104,20 @@ async function executeAuthCallback(url: string): Promise<AuthCallbackResult> {
     return { handled: true, isRecovery };
   }
 
-  const accessToken = hashParams.get('access_token');
-  const refreshToken = hashParams.get('refresh_token');
-  if (accessToken && refreshToken) {
-    const { error } = await supabase.auth.setSession({
-      access_token: accessToken,
-      refresh_token: refreshToken,
-    });
-    if (error) {
-      throw error;
-    }
-    return { handled: true, isRecovery };
-  }
-
   return { handled: false, isRecovery: false };
+}
+
+function isRecoveryCallbackUrl(url: string): boolean {
+  try {
+    const parsedUrl = new URL(url);
+    const hashParams = new URLSearchParams(parsedUrl.hash.replace(/^#/, ''));
+    return (
+      (parsedUrl.searchParams.get('type') ?? hashParams.get('type')) ===
+      'recovery'
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -134,7 +134,7 @@ export async function processAuthCallbackUrl(
 
   const completedAt = completedCallbacks.get(url);
   if (completedAt && Date.now() - completedAt < 15_000) {
-    return { handled: true, isRecovery: url.includes('type=recovery') };
+    return { handled: true, isRecovery: isRecoveryCallbackUrl(url) };
   }
 
   const existing = inFlightCallbacks.get(url);

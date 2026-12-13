@@ -1,5 +1,5 @@
 import {
-  corsHeaders,
+  handleCorsPreflight,
   isUuid,
   jsonResponse,
   parseJsonBody,
@@ -29,17 +29,17 @@ interface MatchmakeRpcResult {
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return handleCorsPreflight(req);
   }
 
   if (req.method !== 'POST') {
-    return jsonResponse({ error: 'Method not allowed' }, 405);
+    return jsonResponse({ error: 'Method not allowed' }, 405, undefined, req);
   }
 
   try {
     const authHeader = req.headers.get('Authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return jsonResponse({ error: 'Unauthorized' }, 401);
+      return jsonResponse({ error: 'Unauthorized' }, 401, undefined, req);
     }
 
     const userClient = createUserSupabaseClient(authHeader);
@@ -49,7 +49,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     } = await userClient.auth.getUser();
 
     if (authError || !user) {
-      return jsonResponse({ error: 'Unauthorized' }, 401);
+      return jsonResponse({ error: 'Unauthorized' }, 401, undefined, req);
     }
 
     const rateLimitRes = await enforceRateLimit(
@@ -57,6 +57,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       'group-study-matchmake',
       10,
       60,
+      req,
     );
     if (rateLimitRes) {
       return rateLimitRes;
@@ -97,12 +98,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
         );
       }
 
-      return jsonResponse({ status: 'cancelled' });
+      return jsonResponse({ status: 'cancelled' }, 200, undefined, req);
     }
 
     if (action === 'join') {
       if (!isUuid(body.roomId)) {
-        return jsonResponse({ error: 'Valid roomId is required' }, 400);
+        return jsonResponse({ error: 'Valid roomId is required' }, 400, undefined, req);
       }
 
       const { data, error: joinError } = await adminClient.rpc(
@@ -116,15 +117,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (joinError || !data) {
         const msg = joinError?.message ?? 'Unable to join room';
         if (msg.includes('removed') || msg.includes('niche') || msg.includes('private')) {
-          return jsonResponse({ error: msg }, 403);
+          return jsonResponse({ error: msg }, 403, undefined, req);
         }
         if (msg.includes('full')) {
-          return jsonResponse({ error: msg }, 409);
+          return jsonResponse({ error: msg }, 409, undefined, req);
         }
         if (msg.includes('no longer active')) {
-          return jsonResponse({ error: msg }, 404);
+          return jsonResponse({ error: msg }, 404, undefined, req);
         }
-        return jsonResponse({ error: 'Unable to join study room' }, 400);
+        return jsonResponse({ error: 'Unable to join study room' }, 400, undefined, req);
       }
 
       const result = data as MatchmakeRpcResult;
@@ -137,12 +138,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
         roomId: result.room_id,
         studyNiche: result.study_niche,
         memberCount: result.member_count ?? 1,
-      });
+      }, 200, undefined, req);
     }
 
     if (action === 'leave') {
       if (!isUuid(body.roomId)) {
-        return jsonResponse({ error: 'Valid roomId is required' }, 400);
+        return jsonResponse({ error: 'Valid roomId is required' }, 400, undefined, req);
       }
       const roomId = body.roomId.trim();
 
@@ -158,7 +159,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       });
 
       if (leaveError) {
-        return jsonResponse({ error: 'Unable to leave room' }, 500);
+        return jsonResponse({ error: 'Unable to leave room' }, 500, undefined, req);
       }
 
       if (roomRow?.livekit_room_name) {
@@ -176,11 +177,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
         roomId,
       });
 
-      return jsonResponse({ status: 'left' });
+      return jsonResponse({ status: 'left' }, 200, undefined, req);
     }
 
     if (action !== 'enqueue') {
-      return jsonResponse({ error: 'Unsupported action' }, 400);
+      return jsonResponse({ error: 'Unsupported action' }, 400, undefined, req);
     }
 
     // Default action: 'enqueue' (atomic 5-6 person niche matchmaking)
@@ -197,6 +198,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
             : 'Matchmaking failed',
         },
         400,
+        undefined,
+        req,
       );
     }
 
@@ -220,7 +223,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         roomId: result.room_id,
         studyNiche: result.study_niche,
         memberCount: result.member_count ?? 1,
-      });
+      }, 200, undefined, req);
     }
 
     await broadcastRealtimeEvent(nicheTopic, 'queue_updated', {
@@ -235,12 +238,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
       studyNiche: result.study_niche,
       waitingCount: result.waiting_count ?? 1,
       neededCount: result.needed_count ?? 5,
-    });
+    }, 200, undefined, req);
   } catch (err) {
     console.error(
       '[group-study-matchmake] error:',
       err instanceof Error ? err.message : 'unknown',
     );
-    return jsonResponse({ error: 'Internal server error' }, 500);
+    return jsonResponse({ error: 'Internal server error' }, 500, undefined, req);
   }
 });

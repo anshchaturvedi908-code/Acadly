@@ -41,11 +41,54 @@ export const studyNicheSchema = z.enum(STUDY_NICHES, {
   errorMap: () => ({ message: 'Select a valid study niche' }),
 });
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function isUuid(value?: string | null): value is string {
+  return typeof value === 'string' && UUID_REGEX.test(value.trim());
+}
+
+const PRIVATE_OR_LOCAL_HOST_REGEX =
+  /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|169\.254\.|0\.|\[::1\]|.*\.local$|.*\.internal$)/i;
+const IP_LITERAL_REGEX = /^(\d{1,3}\.){3}\d{1,3}$|^\[.*\]$/;
+const VALID_PUBLIC_DOMAIN_REGEX = /^[a-z0-9.-]+\.[a-z]{2,}$/i;
+
+/**
+ * Verifies an external image or resource URL strictly uses HTTPS with a public
+ * domain hostname (blocking credentials, IP literals, and loopback/LAN hosts).
+ */
+export function isHttpsUrl(url?: string | null): url is string {
+  if (!url) {
+    return false;
+  }
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      !host ||
+      IP_LITERAL_REGEX.test(host) ||
+      PRIVATE_OR_LOCAL_HOST_REGEX.test(host) ||
+      !VALID_PUBLIC_DOMAIN_REGEX.test(host)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const avatarUrlSchema = z
   .string()
   .trim()
   .url('Avatar URL must be a valid URL')
-  .refine((url) => url.startsWith('https://'), 'Avatar URL must use HTTPS')
+  .refine(
+    (url) => isHttpsUrl(url),
+    'Avatar URL must use HTTPS with a public domain',
+  )
   .nullable()
   .optional();
 
@@ -96,21 +139,6 @@ function isDevMode(): boolean {
 }
 
 /**
- * Verifies an external image or resource URL strictly uses HTTPS.
- */
-export function isHttpsUrl(url?: string | null): url is string {
-  if (!url) {
-    return false;
-  }
-  try {
-    const parsed = new URL(url.trim());
-    return parsed.protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-
-/**
  * Strips control characters, zero-width evasion chars, and HTML tags (closed
  * or unclosed) while preserving benign math comparisons like "x < 5".
  */
@@ -124,20 +152,23 @@ export function sanitizePlainText(input: string, maxLength = 4000): string {
 }
 
 /**
- * Validates OAuth redirect URIs against trusted application schemes.
+ * Validates OAuth redirect URIs against trusted application schemes and callback path.
  */
 export function isTrustedRedirectUri(uri: string, expectedScheme: string): boolean {
   try {
     const parsed = new URL(uri);
     if (parsed.protocol === `${expectedScheme}:`) {
-      return true;
+      return parsed.hostname === 'auth' && parsed.pathname === '/callback';
     }
     if (
       isDevMode() &&
       (parsed.protocol === 'exp:' ||
         parsed.protocol === `exp+${expectedScheme}:`)
     ) {
-      return true;
+      return (
+        parsed.pathname === '/--/auth/callback' ||
+        parsed.pathname === '/auth/callback'
+      );
     }
     return false;
   } catch {

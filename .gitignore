@@ -20,11 +20,11 @@ ios/
 android/
 
 # Environment & Secrets (NEVER commit)
-.env
-.env.local
-.env.*.local
-supabase/.env
-supabase/.env.local
+.env*
+!.env.example
+supabase/.env*
+!supabase/.env.example
+supabase/.temp/
 
 # Logs & OS
 npm-debug.*

@@ -1,4 +1,5 @@
-import { invokeEdgeFunction, supabase } from '@shared/api';
+import { EdgeFunctionError, invokeEdgeFunction, supabase } from '@shared/api';
+import { isUuid, sanitizePlainText } from '@shared/security';
 
 import type {
   Counselor,
@@ -70,10 +71,14 @@ export async function fetchWellbeingReportById(
   reportId: string,
   userId: string,
 ): Promise<WellbeingReport | null> {
+  if (!isUuid(reportId)) {
+    return null;
+  }
+
   const { data, error } = await supabase
     .from('wellbeing_reports')
     .select(REPORT_COLUMNS)
-    .eq('id', reportId)
+    .eq('id', reportId.trim())
     .eq('user_id', userId)
     .maybeSingle();
 
@@ -140,14 +145,23 @@ export async function createCounselorBooking(
   userId: string,
   input: CreateCounselorBookingInput,
 ): Promise<CounselorBooking> {
+  if (!isUuid(input.counselorId)) {
+    throw new EdgeFunctionError('Invalid counselor selection.', 400, true);
+  }
+  const preferredSlot = sanitizePlainText(input.preferredSlot, 80);
+  const preferredLanguage = sanitizePlainText(input.preferredLanguage, 40);
+  if (preferredSlot.length < 3 || preferredLanguage.length < 2) {
+    throw new EdgeFunctionError('Invalid booking slot or language.', 400, true);
+  }
+
   const { data, error } = await supabase
     .from('counselor_bookings')
     .insert({
       user_id: userId,
-      counselor_id: input.counselorId,
-      preferred_slot: input.preferredSlot,
-      preferred_language: input.preferredLanguage,
-      session_mode: input.sessionMode,
+      counselor_id: input.counselorId.trim(),
+      preferred_slot: preferredSlot,
+      preferred_language: preferredLanguage,
+      session_mode: input.sessionMode === 'audio' ? 'audio' : 'video',
       status: 'requested',
     })
     .select(
@@ -166,10 +180,14 @@ export async function cancelCounselorBooking(
   bookingId: string,
   userId: string,
 ): Promise<CounselorBooking> {
+  if (!isUuid(bookingId)) {
+    throw new EdgeFunctionError('Invalid booking ID.', 400, true);
+  }
+
   const { data, error } = await supabase
     .from('counselor_bookings')
     .update({ status: 'cancelled' })
-    .eq('id', bookingId)
+    .eq('id', bookingId.trim())
     .eq('user_id', userId)
     .eq('status', 'requested')
     .select(

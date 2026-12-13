@@ -1,15 +1,12 @@
 import { fetchPublicProfilesByIds } from '@features/auth';
 import { invokeEdgeFunction, type StudyRoomRow, supabase } from '@shared/api';
-import type { StudyNiche } from '@shared/security';
+import { isUuid, type StudyNiche } from '@shared/security';
 
 import type {
   LiveKitCredentials,
   MatchmakingResponse,
   RoomMemberProfile,
 } from '../types';
-
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function enqueueMatchmaking(): Promise<MatchmakingResponse> {
   return invokeEdgeFunction<MatchmakingResponse>('group-study-matchmake', {
@@ -159,7 +156,7 @@ export async function fetchActiveRoomsByNiche(
 export async function fetchRoomDetails(
   roomId: string,
 ): Promise<StudyRoomRow | null> {
-  if (!UUID_REGEX.test(roomId)) {
+  if (!isUuid(roomId)) {
     return null;
   }
 
@@ -181,7 +178,7 @@ export async function fetchRoomDetails(
 export async function fetchRoomMembersWithProfiles(
   roomId: string,
 ): Promise<RoomMemberProfile[]> {
-  if (!UUID_REGEX.test(roomId)) {
+  if (!isUuid(roomId)) {
     return [];
   }
 

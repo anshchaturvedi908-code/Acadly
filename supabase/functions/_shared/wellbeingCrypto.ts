@@ -1,4 +1,7 @@
-import { getWellbeingEncryptionKey } from './env.ts';
+import {
+  getPreviousWellbeingEncryptionKey,
+  getWellbeingEncryptionKey,
+} from './env.ts';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -61,13 +64,13 @@ function fromBase64(b64: string): Uint8Array {
   return bytes;
 }
 
-let cachedSecret: string | null = null;
-let cachedAesKey: CryptoKey | null = null;
+const v1KeyCache = new Map<string, CryptoKey>();
+const v2BaseKeyCache = new Map<string, CryptoKey>();
 
-async function deriveAesKey(): Promise<CryptoKey> {
-  const secret = getWellbeingEncryptionKey();
-  if (cachedAesKey && cachedSecret === secret) {
-    return cachedAesKey;
+async function deriveLegacyV1Key(secret: string): Promise<CryptoKey> {
+  const cached = v1KeyCache.get(secret);
+  if (cached) {
+    return cached;
   }
   const digest = await crypto.subtle.digest('SHA-256', encoder.encode(secret));
   const key = await crypto.subtle.importKey(
@@ -75,11 +78,42 @@ async function deriveAesKey(): Promise<CryptoKey> {
     digest,
     { name: 'AES-GCM' },
     false,
-    ['encrypt', 'decrypt'],
+    ['decrypt'],
   );
-  cachedSecret = secret;
-  cachedAesKey = key;
+  v1KeyCache.set(secret, key);
   return key;
+}
+
+async function deriveHkdfV2Key(
+  secret: string,
+  salt: Uint8Array,
+  userId: string,
+  usage: 'encrypt' | 'decrypt',
+): Promise<CryptoKey> {
+  let baseKey = v2BaseKeyCache.get(secret);
+  if (!baseKey) {
+    baseKey = await crypto.subtle.importKey(
+      'raw',
+      encoder.encode(secret),
+      'HKDF',
+      false,
+      ['deriveKey'],
+    );
+    v2BaseKeyCache.set(secret, baseKey);
+  }
+
+  return crypto.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt,
+      info: encoder.encode(`studysync-wellbeing-v2:${userId}`),
+    },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    [usage],
+  );
 }
 
 export async function encryptWellbeingText(
@@ -91,8 +125,10 @@ export async function encryptWellbeingText(
     return null;
   }
 
-  const key = await deriveAesKey();
+  const secret = getWellbeingEncryptionKey();
+  const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveHkdfV2Key(secret, salt, userId, 'encrypt');
   const aad = encoder.encode(userId);
   const cipherBuffer = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv, additionalData: aad },
@@ -100,37 +136,75 @@ export async function encryptWellbeingText(
     encoder.encode(trimmed),
   );
 
-  return `v1:${toBase64(iv)}:${toBase64(new Uint8Array(cipherBuffer))}`;
+  return `v2:${toBase64(salt)}:${toBase64(iv)}:${toBase64(new Uint8Array(cipherBuffer))}`;
 }
 
-export async function decryptWellbeingText(
-  ciphertext: string | null | undefined,
+async function tryDecryptWithSecret(
+  ciphertext: string,
   userId: string,
-): Promise<string | null> {
-  if (!ciphertext || !ciphertext.startsWith('v1:')) {
-    return null;
-  }
+  secret: string,
+): Promise<string> {
+  const aad = encoder.encode(userId);
 
-  const parts = ciphertext.split(':');
-  if (parts.length !== 3) {
-    return null;
-  }
-
-  try {
-    const key = await deriveAesKey();
-    const iv = fromBase64(parts[1]);
-    const data = fromBase64(parts[2]);
-    const aad = encoder.encode(userId);
+  if (ciphertext.startsWith('v2:')) {
+    const parts = ciphertext.split(':');
+    if (parts.length !== 4) {
+      throw new Error('Malformed v2 ciphertext');
+    }
+    const salt = fromBase64(parts[1]);
+    const iv = fromBase64(parts[2]);
+    const data = fromBase64(parts[3]);
+    const key = await deriveHkdfV2Key(secret, salt, userId, 'decrypt');
     const plainBuffer = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv, additionalData: aad },
       key,
       data,
     );
     return decoder.decode(plainBuffer);
-  } catch (err) {
+  }
+
+  if (ciphertext.startsWith('v1:')) {
+    const parts = ciphertext.split(':');
+    if (parts.length !== 3) {
+      throw new Error('Malformed v1 ciphertext');
+    }
+    const iv = fromBase64(parts[1]);
+    const data = fromBase64(parts[2]);
+    const key = await deriveLegacyV1Key(secret);
+    const plainBuffer = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv, additionalData: aad },
+      key,
+      data,
+    );
+    return decoder.decode(plainBuffer);
+  }
+
+  throw new Error('Unsupported ciphertext version');
+}
+
+export async function decryptWellbeingText(
+  ciphertext: string | null | undefined,
+  userId: string,
+): Promise<string | null> {
+  if (!ciphertext || (!ciphertext.startsWith('v2:') && !ciphertext.startsWith('v1:'))) {
+    return null;
+  }
+
+  const primarySecret = getWellbeingEncryptionKey();
+  try {
+    return await tryDecryptWithSecret(ciphertext, userId, primarySecret);
+  } catch (primaryErr) {
+    const prevSecret = getPreviousWellbeingEncryptionKey();
+    if (prevSecret && prevSecret !== primarySecret) {
+      try {
+        return await tryDecryptWithSecret(ciphertext, userId, prevSecret);
+      } catch {
+        // Fall through to unified error log below
+      }
+    }
     console.error(
       '[wellbeingCrypto] decryption failed:',
-      err instanceof Error ? err.message : 'unknown',
+      primaryErr instanceof Error ? primaryErr.message : 'unknown',
     );
     return null;
   }

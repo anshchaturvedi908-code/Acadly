@@ -1,5 +1,5 @@
 import {
-  corsHeaders,
+  handleCorsPreflight,
   isUuid,
   jsonResponse,
   parseJsonBody,
@@ -18,17 +18,17 @@ interface TokenRequestPayload {
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return handleCorsPreflight(req);
   }
 
   if (req.method !== 'POST') {
-    return jsonResponse({ error: 'Method not allowed' }, 405);
+    return jsonResponse({ error: 'Method not allowed' }, 405, undefined, req);
   }
 
   try {
     const authHeader = req.headers.get('Authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return jsonResponse({ error: 'Unauthorized' }, 401);
+      return jsonResponse({ error: 'Unauthorized' }, 401, undefined, req);
     }
 
     const userClient = createUserSupabaseClient(authHeader);
@@ -38,7 +38,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     } = await userClient.auth.getUser();
 
     if (authError || !user) {
-      return jsonResponse({ error: 'Unauthorized' }, 401);
+      return jsonResponse({ error: 'Unauthorized' }, 401, undefined, req);
     }
 
     const rateLimitRes = await enforceRateLimit(
@@ -46,6 +46,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       'group-study-token',
       12,
       60,
+      req,
     );
     if (rateLimitRes) {
       return rateLimitRes;
@@ -57,7 +58,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
     const rawRoomId = parsedBody.data.roomId;
     if (!isUuid(rawRoomId)) {
-      return jsonResponse({ error: 'Valid roomId is required' }, 400);
+      return jsonResponse({ error: 'Valid roomId is required' }, 400, undefined, req);
     }
     const roomId = rawRoomId.trim();
 
@@ -75,7 +76,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     );
 
     if (roomError || !room || room.status !== 'active' || isExpired) {
-      return jsonResponse({ error: 'Study room is no longer active' }, 404);
+      return jsonResponse({ error: 'Study room is no longer active' }, 404, undefined, req);
     }
 
     // 2. Enforce room_bans: banned users cannot obtain a new LiveKit token
@@ -90,6 +91,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return jsonResponse(
         { error: 'You have been removed from this study room session' },
         403,
+        undefined,
+        req,
       );
     }
 
@@ -102,7 +105,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .maybeSingle();
 
     if (!membership) {
-      return jsonResponse({ error: 'You are not a member of this room' }, 403);
+      return jsonResponse({ error: 'You are not a member of this room' }, 403, undefined, req);
     }
 
     // 4. Fetch ONLY non-PII display_name and avatar_url
@@ -129,12 +132,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
       token,
       livekitUrl: livekitEnv.livekitUrl,
       roomName: room.livekit_room_name,
-    });
+    }, 200, undefined, req);
   } catch (err) {
     console.error(
       '[group-study-token] error:',
       err instanceof Error ? err.message : 'unknown',
     );
-    return jsonResponse({ error: 'Internal server error' }, 500);
+    return jsonResponse({ error: 'Internal server error' }, 500, undefined, req);
   }
 });

@@ -11,7 +11,7 @@ import {
 
 import { useAuth } from '@features/auth';
 import { useIsOffline } from '@shared/api';
-import { redactErrorForUser } from '@shared/security';
+import { isUuid, redactErrorForUser } from '@shared/security';
 import {
   Button,
   radii,
@@ -38,7 +38,8 @@ type Props = NativeStackScreenProps<StudyAIStackParamList, 'StudyQuiz'>;
 export function StudyQuizScreen({ route, navigation }: Props) {
   const { colors, isDark } = useTheme();
   const styles = useThemeStyles(createStyles);
-  const sessionId = route.params?.sessionId ?? '';
+  const rawSessionId = route.params?.sessionId ?? '';
+  const sessionId = isUuid(rawSessionId) ? rawSessionId.trim() : '';
   const isOffline = useIsOffline();
   const { userId } = useAuth();
   const {

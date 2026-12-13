@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 
 import { useAuth } from '@features/auth';
-import { redactErrorForUser } from '@shared/security';
+import { isUuid, redactErrorForUser } from '@shared/security';
 import {
   Button,
   radii,
@@ -51,7 +51,8 @@ export function StudySessionTimerScreen({ route, navigation }: Props) {
 
   const { colors } = useTheme();
   const styles = useThemeStyles(createStyles);
-  const sessionId = route.params?.sessionId ?? '';
+  const rawSessionId = route.params?.sessionId ?? '';
+  const sessionId = isUuid(rawSessionId) ? rawSessionId.trim() : '';
   const { userId } = useAuth();
   const {
     data: session,

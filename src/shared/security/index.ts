@@ -7,6 +7,7 @@ export {
   forgotPasswordSchema,
   isHttpsUrl,
   isTrustedRedirectUri,
+  isUuid,
   passwordSchema,
   profileUpdateSchema,
   redactErrorForUser,

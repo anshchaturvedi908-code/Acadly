@@ -25,7 +25,7 @@ export async function broadcastRealtimeEvent(
             topic,
             event,
             payload,
-            private: false,
+            private: true,
           },
         ],
       }),

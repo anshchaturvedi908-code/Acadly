@@ -121,7 +121,7 @@ export function useMatchmaking(
 
     let isMounted = true;
     const channel = supabase
-      .channel(`matchmaking:${studyNiche}`)
+      .channel(`matchmaking:${studyNiche}`, { config: { private: true } })
       .on('broadcast', { event: 'queue_updated' }, ({ payload }) => {
         if (!isMounted) {
           return;
@@ -144,7 +144,12 @@ export function useMatchmaking(
         const roomId = typeof payload?.roomId === 'string' ? payload.roomId : null;
 
         if (roomId && matchedIds.includes(userId)) {
-          completeMatch(roomId);
+          // Verify authoritative server queue assignment before navigating
+          void fetchMyQueueStatus(userId).then((q) => {
+            if (isMounted && q.status === 'matched' && q.matchedRoomId) {
+              completeMatch(q.matchedRoomId);
+            }
+          });
         }
       })
       .on(

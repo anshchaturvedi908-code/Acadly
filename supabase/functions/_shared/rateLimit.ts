@@ -17,6 +17,7 @@ export async function enforceRateLimit(
   endpoint: string,
   maxRequests: number,
   windowSeconds: number,
+  req?: Request,
 ): Promise<Response | null> {
   const adminClient = createAdminSupabaseClient();
   const { data, error } = await adminClient.rpc('check_rate_limit', {
@@ -27,9 +28,14 @@ export async function enforceRateLimit(
   });
 
   if (error || !data) {
-    // Fail open only on transient DB telemetry issues, logging internally
+    // Fail closed so transient DB issues never permit unbounded LLM/API abuse
     console.error('[rateLimit] check failed:', error?.message ?? 'no data');
-    return null;
+    return jsonResponse(
+      { error: 'Service temporarily unavailable. Please try again shortly.' },
+      503,
+      { 'Retry-After': '10' },
+      req,
+    );
   }
 
   const result = data as RateLimitResult;
@@ -40,6 +46,7 @@ export async function enforceRateLimit(
       },
       429,
       { 'Retry-After': String(result.retry_after) },
+      req,
     );
   }
 

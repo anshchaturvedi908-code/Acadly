@@ -53,8 +53,9 @@ export class FeatureErrorBoundary extends React.Component<
   }
 
   override componentDidCatch(error: Error): void {
-    // Log only non-sensitive error message
-    console.error(`[${this.props.featureName}] UI boundary caught:`, error.message);
+    if (typeof __DEV__ !== 'undefined' && __DEV__) {
+      console.error(`[${this.props.featureName}] UI boundary caught:`, error.message);
+    }
   }
 
   private handleReset = () => {

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { queryKeys } from '@shared/api';
+import { isUuid } from '@shared/security';
 
 import {
   cancelCounselorBooking,
@@ -73,7 +74,7 @@ export function useWellbeingReportById(reportId: string, userId: string | null) 
   return useQuery({
     queryKey: ['wellbeing', 'report', userId ?? '', reportId] as const,
     queryFn: () => fetchWellbeingReportById(reportId, userId!),
-    enabled: Boolean(userId && reportId),
+    enabled: Boolean(userId) && isUuid(reportId),
   });
 }
 

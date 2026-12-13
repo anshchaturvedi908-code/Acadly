@@ -1,11 +1,14 @@
 import {
-  corsHeaders,
+  handleCorsPreflight,
   jsonResponse,
   parseJsonBody,
 } from '../_shared/cors.ts';
 import { enforceRateLimit } from '../_shared/rateLimit.ts';
 import { sanitizePlainText } from '../_shared/sanitize.ts';
-import { createUserSupabaseClient } from '../_shared/supabaseClient.ts';
+import {
+  createAdminSupabaseClient,
+  createUserSupabaseClient,
+} from '../_shared/supabaseClient.ts';
 
 interface IngestPayload {
   durationMinutes?: number;
@@ -59,27 +62,80 @@ function extractPdfOperators(content: string): string[] {
 
   while ((blockMatch = textBlockRegex.exec(content)) !== null) {
     const block = blockMatch[1];
-    const stringRegex = /\(([^()]*|\\[()])*\)/g;
-    let strMatch: RegExpExecArray | null;
-    while ((strMatch = stringRegex.exec(block)) !== null) {
-      const cleaned = decodePdfLiteralString(strMatch[0].slice(1, -1)).trim();
-      if (cleaned.length > 0) {
-        chunks.push(cleaned);
+    // Linear-time parenthesis depth scanner (avoids ReDoS from nested quantifiers)
+    let i = 0;
+    while (i < block.length) {
+      if (block[i] !== '(') {
+        i += 1;
+        continue;
       }
+      let depth = 1;
+      let j = i + 1;
+      while (j < block.length && depth > 0) {
+        if (block[j] === '\\') {
+          j += 2;
+          continue;
+        }
+        if (block[j] === '(') {
+          depth += 1;
+        } else if (block[j] === ')') {
+          depth -= 1;
+        }
+        j += 1;
+      }
+      if (depth === 0) {
+        const cleaned = decodePdfLiteralString(block.slice(i + 1, j - 1)).trim();
+        if (cleaned.length > 0) {
+          chunks.push(cleaned);
+        }
+      }
+      i = j;
     }
   }
   return chunks;
 }
 
-async function tryInflateStream(bytes: Uint8Array): Promise<string | null> {
+const MAX_INFLATED_BYTES_PER_STREAM = 512 * 1024;
+const MAX_TOTAL_INFLATED_BYTES = 2 * 1024 * 1024;
+
+async function tryInflateStream(
+  bytes: Uint8Array,
+  maxBytes: number,
+): Promise<{ text: string; byteLength: number } | null> {
   for (const format of ['deflate', 'deflate-raw'] as const) {
     try {
       const ds = new DecompressionStream(format);
       const writer = ds.writable.getWriter();
-      await writer.write(bytes);
-      await writer.close();
-      const buffer = await new Response(ds.readable).arrayBuffer();
-      return new TextDecoder('latin1').decode(buffer);
+      void writer.write(bytes).then(() => writer.close()).catch(() => undefined);
+
+      const reader = ds.readable.getReader();
+      const parts: Uint8Array[] = [];
+      let total = 0;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) {
+          break;
+        }
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel();
+          return null;
+        }
+        parts.push(value);
+      }
+
+      const merged = new Uint8Array(total);
+      let offset = 0;
+      for (const part of parts) {
+        merged.set(part, offset);
+        offset += part.byteLength;
+      }
+
+      return {
+        text: new TextDecoder('latin1').decode(merged),
+        byteLength: total,
+      };
     } catch {
       // Try next compression format
     }
@@ -107,20 +163,30 @@ async function extractTextFromFile(
   const latin1 = new TextDecoder('latin1').decode(bytes);
   const collected: string[] = [...extractPdfOperators(latin1)];
 
-  // Attempt inflating FlateDecode PDF streams for compressed PDFs
+  // Attempt inflating FlateDecode PDF streams with strict byte/stream limits
   const streamRegex = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
   let match: RegExpExecArray | null;
   let streamCount = 0;
+  let totalInflatedBytes = 0;
 
-  while ((match = streamRegex.exec(latin1)) !== null && streamCount < 60) {
+  while (
+    (match = streamRegex.exec(latin1)) !== null &&
+    streamCount < 40 &&
+    totalInflatedBytes < MAX_TOTAL_INFLATED_BYTES
+  ) {
     streamCount += 1;
     const headerMatch = match[0].match(/^stream\r?\n/);
     const startOffset = match.index + (headerMatch ? headerMatch[0].length : 7);
     const endOffset = startOffset + match[1].length;
     const streamBytes = bytes.slice(startOffset, endOffset);
-    const inflated = await tryInflateStream(streamBytes);
+    const remainingBudget = Math.min(
+      MAX_INFLATED_BYTES_PER_STREAM,
+      MAX_TOTAL_INFLATED_BYTES - totalInflatedBytes,
+    );
+    const inflated = await tryInflateStream(streamBytes, remainingBudget);
     if (inflated) {
-      collected.push(...extractPdfOperators(inflated));
+      totalInflatedBytes += inflated.byteLength;
+      collected.push(...extractPdfOperators(inflated.text));
     }
   }
 
@@ -147,11 +213,11 @@ async function extractTextFromFile(
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return handleCorsPreflight(req);
   }
 
   if (req.method !== 'POST') {
-    return jsonResponse({ error: 'Method not allowed' }, 405);
+    return jsonResponse({ error: 'Method not allowed' }, 405, undefined, req);
   }
 
   let fileStoragePathToCleanup: string | null = null;
@@ -161,7 +227,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   try {
     const authHeader = req.headers.get('Authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return jsonResponse({ error: 'Unauthorized' }, 401);
+      return jsonResponse({ error: 'Unauthorized' }, 401, undefined, req);
     }
 
     const userClient = createUserSupabaseClient(authHeader);
@@ -172,7 +238,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     } = await userClient.auth.getUser();
 
     if (authError || !user) {
-      return jsonResponse({ error: 'Unauthorized' }, 401);
+      return jsonResponse({ error: 'Unauthorized' }, 401, undefined, req);
     }
 
     const rateLimitRes = await enforceRateLimit(
@@ -180,6 +246,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       'study-ai-ingest',
       10,
       3600,
+      req,
     );
     if (rateLimitRes) {
       return rateLimitRes;
@@ -200,6 +267,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return jsonResponse(
         { error: 'Study duration must be between 5 and 180 minutes' },
         400,
+        undefined,
+        req,
       );
     }
 
@@ -227,6 +296,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
             'Provide a subject/topic, pasted notes, or an uploaded PDF/text file',
         },
         400,
+        undefined,
+        req,
       );
     }
 
@@ -238,6 +309,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return jsonResponse(
         { error: 'Only PDF, plain text, and Markdown files are supported' },
         400,
+        undefined,
+        req,
       );
     }
 
@@ -245,12 +318,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
     let sourceType: 'topic' | 'notes' | 'file' = 'topic';
 
     if (fileStoragePath) {
-      // Strictly verify caller owns the uploaded storage prefix and no traversal
+      const safeStoragePathPattern = new RegExp(
+        `^${user.id}/[A-Za-z0-9._-]{1,120}$`,
+      );
       if (
-        !fileStoragePath.startsWith(`${user.id}/`) ||
+        !safeStoragePathPattern.test(fileStoragePath) ||
         fileStoragePath.includes('..')
       ) {
-        return jsonResponse({ error: 'Forbidden file path' }, 403);
+        return jsonResponse({ error: 'Forbidden file path' }, 403, undefined, req);
       }
 
       fileStoragePathToCleanup = fileStoragePath;
@@ -262,6 +337,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return jsonResponse(
           { error: 'Unable to read uploaded study file' },
           400,
+          undefined,
+          req,
         );
       }
 
@@ -295,6 +372,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return jsonResponse(
         { error: 'Could not extract readable study content from input' },
         400,
+        undefined,
+        req,
       );
     }
 
@@ -317,7 +396,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       nowMs + (durationMinutes + 1440) * 60_000,
     ).toISOString();
 
-    const { data: session, error: insertError } = await userClient
+    const adminClient = createAdminSupabaseClient();
+    const { data: session, error: insertError } = await adminClient
       .from('study_ai_sessions')
       .insert({
         user_id: user.id,
@@ -339,16 +419,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .single();
 
     if (insertError || !session) {
-      return jsonResponse({ error: 'Failed to create study session' }, 500);
+      return jsonResponse({ error: 'Failed to create study session' }, 500, undefined, req);
     }
 
-    return jsonResponse({ session });
+    return jsonResponse({ session }, 200, undefined, req);
   } catch (err) {
     console.error(
       '[study-ai-ingest] error:',
       err instanceof Error ? err.message : 'unknown',
     );
-    return jsonResponse({ error: 'Internal server error' }, 500);
+    return jsonResponse({ error: 'Internal server error' }, 500, undefined, req);
   } finally {
     if (fileStoragePathToCleanup && userClientForCleanup) {
       await userClientForCleanup.storage

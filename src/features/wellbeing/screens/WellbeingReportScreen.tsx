@@ -3,6 +3,7 @@ import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '@features/auth';
+import { isUuid } from '@shared/security';
 import {
   Button,
   radii,
@@ -33,7 +34,8 @@ const LEVEL_LABELS: Record<string, string> = {
 export function WellbeingReportScreen({ route, navigation }: Props) {
   const { colors } = useTheme();
   const styles = useThemeStyles(createStyles);
-  const reportId = route.params?.reportId ?? '';
+  const rawReportId = route.params?.reportId ?? '';
+  const reportId = isUuid(rawReportId) ? rawReportId.trim() : '';
   const { userId } = useAuth();
   const {
     data: reports = [],

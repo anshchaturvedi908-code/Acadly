@@ -18,7 +18,7 @@ export class EdgeFunctionError extends Error {
 
 async function parseErrorContext(
   context: unknown,
-): Promise<{ message?: string; status?: number }> {
+): Promise<{ message?: string; status?: number; isJsonError?: boolean }> {
   if (!context || typeof context !== 'object') {
     return {};
   }
@@ -41,27 +41,18 @@ async function parseErrorContext(
     if (typeof reader.json === 'function') {
       const payload = (await reader.json()) as { error?: unknown } | null;
       if (payload && typeof payload.error === 'string' && payload.error.trim()) {
-        return { message: payload.error.trim(), status };
+        return {
+          message: payload.error.trim(),
+          status,
+          isJsonError: true,
+        };
       }
     }
   } catch {
-    try {
-      const reader =
-        typeof responseLike.clone === 'function'
-          ? responseLike.clone()
-          : responseLike;
-      if (typeof reader.text === 'function') {
-        const text = (await reader.text()).trim();
-        if (text) {
-          return { message: text.slice(0, 200), status };
-        }
-      }
-    } catch {
-      // Ignore unreadable body
-    }
+    // Non-JSON response bodies (e.g., gateway/proxy plain text) are never marked client-safe
   }
 
-  return { status };
+  return { status, isJsonError: false };
 }
 
 /**
@@ -78,11 +69,11 @@ export async function invokeEdgeFunction<T>(
   >(functionName, { body });
 
   if (error) {
-    const { message: extractedMsg, status } = await parseErrorContext(
-      (error as { context?: unknown }).context,
-    );
+    const { message: extractedMsg, status, isJsonError } =
+      await parseErrorContext((error as { context?: unknown }).context);
     const resolvedStatus = status ?? 500;
     const isClientSafe =
+      Boolean(isJsonError) &&
       resolvedStatus >= 400 &&
       resolvedStatus < 500 &&
       resolvedStatus !== 401 &&
