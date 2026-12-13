@@ -9,7 +9,8 @@ interface RateLimitResult {
 
 /**
  * Enforces an atomic per-user sliding-window rate limit in PostgreSQL.
- * Returns a 429 Response if exceeded, or null when allowed.
+ * Returns a 429 Response (with full CORS headers and Retry-After) if exceeded,
+ * or null when allowed.
  */
 export async function enforceRateLimit(
   userId: string,
@@ -33,27 +34,14 @@ export async function enforceRateLimit(
 
   const result = data as RateLimitResult;
   if (!result.allowed) {
-    return new Response(
-      JSON.stringify({
-        error: `Too many requests. Please wait ${result.retry_after}s before trying again.`,
-      }),
+    return jsonResponse(
       {
-        status: 429,
-        headers: {
-          'Access-Control-Allow-Origin': '*',
-          'Access-Control-Allow-Headers':
-            'authorization, x-client-info, apikey, content-type',
-          'Content-Type': 'application/json; charset=utf-8',
-          'Retry-After': String(result.retry_after),
-          'Cache-Control': 'no-store',
-        },
+        error: `Too many requests. Please wait ${result.retry_after}s before trying again.`,
       },
+      429,
+      { 'Retry-After': String(result.retry_after) },
     );
   }
 
   return null;
-}
-
-export function unusedSafeImportGuard() {
-  return jsonResponse;
 }

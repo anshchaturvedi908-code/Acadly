@@ -1,4 +1,7 @@
-import { supabase } from '@shared/api';
+import * as FileSystem from 'expo-file-system';
+import { Platform } from 'react-native';
+
+import { EdgeFunctionError, invokeEdgeFunction, supabase } from '@shared/api';
 
 import type {
   FocusPreferences,
@@ -14,48 +17,59 @@ const SESSION_SUMMARY_COLUMNS =
   'id, title, study_niche, duration_minutes, subject_topic, source_type, source_file_name, status, started_at, ends_at, completed_at, quiz_score, weak_areas, created_at' as const;
 
 const DEFAULT_WHITELIST = ['phone', 'messages', 'calculator', 'emergency'];
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
-async function invokeStudyFunction<T>(
-  functionName: string,
-  body: Record<string, unknown>,
-): Promise<T> {
-  const { data, error } = await supabase.functions.invoke<T & { error?: string }>(
-    functionName,
-    { body },
-  );
+function base64ToUint8Array(base64: string): Uint8Array {
+  const clean = base64.replace(/[^A-Za-z0-9+/=]/g, '');
+  const binary = globalThis.atob(clean);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
 
-  if (error) {
-    throw new Error(error.message || 'Request failed');
-  }
-  if (data && typeof data === 'object' && 'error' in data && data.error) {
-    throw new Error(String(data.error));
-  }
-  if (!data) {
-    throw new Error('Empty response from server');
+async function readPickedFileBytes(file: PickedStudyFile): Promise<Uint8Array> {
+  if (Platform.OS === 'web') {
+    const response = await fetch(file.uri);
+    const buffer = await response.arrayBuffer();
+    return new Uint8Array(buffer);
   }
 
-  return data;
+  const base64 = await FileSystem.readAsStringAsync(file.uri, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+  return base64ToUint8Array(base64);
 }
 
 async function uploadTemporaryStudyFile(
   userId: string,
   file: PickedStudyFile,
 ): Promise<string> {
+  const bytes = await readPickedFileBytes(file);
+  if (bytes.byteLength === 0) {
+    throw new EdgeFunctionError('Selected study file is empty.', 400, true);
+  }
+  if (bytes.byteLength > MAX_UPLOAD_BYTES) {
+    throw new EdgeFunctionError(
+      'Study file must be 10 MB or smaller.',
+      400,
+      true,
+    );
+  }
+
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
   const storagePath = `${userId}/${Date.now()}-${safeName}`;
 
-  const response = await fetch(file.uri);
-  const arrayBuffer = await response.arrayBuffer();
-
   const { error } = await supabase.storage
     .from('study-materials')
-    .upload(storagePath, arrayBuffer, {
+    .upload(storagePath, bytes, {
       contentType: file.mimeType || 'application/pdf',
       upsert: false,
     });
 
   if (error) {
-    throw new Error('Failed to upload study file');
+    throw new EdgeFunctionError('Failed to upload study file', 502, true);
   }
 
   return storagePath;
@@ -75,7 +89,7 @@ export async function createStudySessionWithMaterial(
     mimeType = input.file.mimeType;
   }
 
-  const res = await invokeStudyFunction<{ session: StudySessionSummary }>(
+  const res = await invokeEdgeFunction<{ session: StudySessionSummary }>(
     'study-ai-ingest',
     {
       durationMinutes: input.durationMinutes,
@@ -89,6 +103,25 @@ export async function createStudySessionWithMaterial(
   );
 
   return res.session;
+}
+
+export async function abandonStudySession(
+  sessionId: string,
+  userId: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from('study_ai_sessions')
+    .update({
+      status: 'abandoned',
+      study_context: null,
+    })
+    .eq('id', sessionId)
+    .eq('user_id', userId)
+    .eq('status', 'active');
+
+  if (error) {
+    throw error;
+  }
 }
 
 export async function fetchStudySessions(
@@ -127,7 +160,7 @@ export async function fetchStudySessionById(
 export async function generatePostSessionQuiz(
   sessionId: string,
 ): Promise<GeneratedQuizResponse> {
-  return invokeStudyFunction<GeneratedQuizResponse>('study-ai-quiz', {
+  return invokeEdgeFunction<GeneratedQuizResponse>('study-ai-quiz', {
     action: 'generate',
     sessionId,
   });
@@ -137,7 +170,7 @@ export async function submitPostSessionQuiz(
   sessionId: string,
   answers: Record<string, QuizQuestionAnswerInput>,
 ): Promise<QuizSubmissionResult> {
-  return invokeStudyFunction<QuizSubmissionResult>('study-ai-quiz', {
+  return invokeEdgeFunction<QuizSubmissionResult>('study-ai-quiz', {
     action: 'submit',
     sessionId,
     answers,

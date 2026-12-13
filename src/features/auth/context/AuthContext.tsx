@@ -10,6 +10,7 @@ import React, {
 } from 'react';
 
 import { queryClient, supabase } from '@shared/api';
+import { redactErrorForUser } from '@shared/security';
 
 import { processAuthCallbackUrl } from '../api/authApi';
 
@@ -18,7 +19,9 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   isPasswordRecovery: boolean;
   userId: string | null;
+  authError: string | null;
   clearPasswordRecovery: () => void;
+  clearAuthError: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -31,9 +34,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [session, setSession] = useState<Session | null>(null);
   const [isInitialized, setIsInitialized] = useState(false);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const clearPasswordRecovery = useCallback(() => {
     setIsPasswordRecovery(false);
+  }, []);
+
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
   }, []);
 
   useEffect(() => {
@@ -44,9 +52,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
         return;
       }
       try {
-        await processAuthCallbackUrl(url);
-      } catch {
-        // Invalid or expired callback links leave auth state unchanged
+        const result = await processAuthCallbackUrl(url);
+        if (isMounted && result.isRecovery) {
+          setIsPasswordRecovery(true);
+        }
+      } catch (err) {
+        if (isMounted) {
+          setAuthError(redactErrorForUser(err));
+        }
       }
     };
 
@@ -97,9 +110,18 @@ export function AuthProvider({ children }: AuthProviderProps) {
       isPasswordRecovery,
       // Expose only the opaque user UUID; never propagate email/phone/metadata
       userId: session?.user?.id ?? null,
+      authError,
       clearPasswordRecovery,
+      clearAuthError,
     }),
-    [clearPasswordRecovery, isInitialized, isPasswordRecovery, session],
+    [
+      authError,
+      clearAuthError,
+      clearPasswordRecovery,
+      isInitialized,
+      isPasswordRecovery,
+      session,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -125,16 +125,6 @@ export type StudyAIMessageRow = {
   created_at: string;
 };
 
-export type WellbeingCheckinRow = {
-  id: string;
-  user_id: string;
-  mood_score: number;
-  stress_level: number;
-  focus_minutes: number;
-  reflection_note: string | null;
-  checked_in_at: string;
-};
-
 export type WellbeingLogRow = {
   id: string;
   user_id: string;
@@ -339,25 +329,6 @@ export type Database = {
           content: string;
         };
         Update: Record<string, never>;
-        Relationships: [];
-      };
-      wellbeing_checkins: {
-        Row: WellbeingCheckinRow;
-        Insert: {
-          id?: string;
-          user_id: string;
-          mood_score: number;
-          stress_level: number;
-          focus_minutes?: number;
-          reflection_note?: string | null;
-          checked_in_at?: string;
-        };
-        Update: {
-          mood_score?: number;
-          stress_level?: number;
-          focus_minutes?: number;
-          reflection_note?: string | null;
-        };
         Relationships: [];
       };
       wellbeing_logs: {

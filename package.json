@@ -10,7 +10,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.ts",
-    "lint": "eslint . --ext .ts,.tsx"
+    "lint": "eslint src tests"
   },
   "dependencies": {
     "@livekit/react-native": "^3.2.0",

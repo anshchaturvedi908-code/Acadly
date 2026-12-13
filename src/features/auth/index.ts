@@ -1,11 +1,13 @@
 export {
   processAuthCallbackUrl,
   requestPasswordReset,
+  resendConfirmationEmail,
   signInWithEmail,
   signInWithOAuthProvider,
   signOutUser,
   signUpWithEmail,
   updateUserPassword,
+  type AuthCallbackResult,
   type OAuthProvider,
   type SignUpResult,
 } from './api/authApi';

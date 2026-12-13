@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { Button, colors, radii, spacing } from '@shared/ui';
+import { Button, radii, spacing, type ThemeColors, useThemeStyles } from '@shared/ui';
 
 import type { ActiveKickVote } from '../types';
 
@@ -20,6 +20,7 @@ export function KickVoteBanner({
   isSubmitting,
   onCastVote,
 }: KickVoteBannerProps) {
+  const styles = useThemeStyles(createStyles);
   const [secondsLeft, setSecondsLeft] = useState(() =>
     Math.max(
       0,
@@ -28,16 +29,19 @@ export function KickVoteBanner({
   );
 
   useEffect(() => {
-    const interval = setInterval(() => {
-      const remaining = Math.max(
+    const computeRemaining = () =>
+      Math.max(
         0,
         Math.ceil((new Date(vote.expiresAt).getTime() - Date.now()) / 1000),
       );
-      setSecondsLeft(remaining);
+
+    setSecondsLeft(computeRemaining());
+    const interval = setInterval(() => {
+      setSecondsLeft(computeRemaining());
     }, 500);
 
     return () => clearInterval(interval);
-  }, [vote.expiresAt]);
+  }, [vote.expiresAt, vote.voteId]);
 
   const votesNeeded = Math.floor(vote.activeMemberCount / 2) + 1;
 
@@ -83,50 +87,51 @@ export function KickVoteBanner({
   );
 }
 
-const styles = StyleSheet.create({
-  banner: {
-    backgroundColor: colors.dangerSoft,
-    borderColor: '#FECACA',
-    borderWidth: 1,
-    borderRadius: radii.md,
-    padding: spacing.md,
-    marginBottom: spacing.md,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: spacing.xs,
-  },
-  title: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.danger,
-    marginRight: spacing.sm,
-  },
-  timer: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.danger,
-  },
-  progress: {
-    fontSize: 13,
-    color: colors.text,
-    marginBottom: spacing.sm,
-  },
-  note: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: colors.textSecondary,
-  },
-  actions: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  actionButton: {
-    flex: 1,
-    minHeight: 40,
-    paddingVertical: spacing.xs,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    banner: {
+      backgroundColor: colors.dangerSoft,
+      borderColor: colors.dangerBorder,
+      borderWidth: 1,
+      borderRadius: radii.md,
+      padding: spacing.md,
+      marginBottom: spacing.md,
+    },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: spacing.xs,
+    },
+    title: {
+      flex: 1,
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.dangerText,
+      marginRight: spacing.sm,
+    },
+    timer: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.dangerText,
+    },
+    progress: {
+      fontSize: 13,
+      color: colors.text,
+      marginBottom: spacing.sm,
+    },
+    note: {
+      fontSize: 12,
+      fontWeight: '500',
+      color: colors.textSecondary,
+    },
+    actions: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+    },
+    actionButton: {
+      flex: 1,
+      minHeight: 40,
+      paddingVertical: spacing.xs,
+    },
+  });

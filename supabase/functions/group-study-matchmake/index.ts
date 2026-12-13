@@ -1,4 +1,10 @@
-import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
+import {
+  corsHeaders,
+  isUuid,
+  jsonResponse,
+  parseJsonBody,
+} from '../_shared/cors.ts';
+import { removeLiveKitParticipant } from '../_shared/livekit.ts';
 import { enforceRateLimit } from '../_shared/rateLimit.ts';
 import { broadcastRealtimeEvent } from '../_shared/realtime.ts';
 import {
@@ -7,7 +13,7 @@ import {
 } from '../_shared/supabaseClient.ts';
 
 interface MatchmakePayload {
-  action?: 'enqueue' | 'cancel' | 'leave';
+  action?: 'enqueue' | 'cancel' | 'leave' | 'join';
   roomId?: string;
 }
 
@@ -56,39 +62,125 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return rateLimitRes;
     }
 
-    const body = (await req.json()) as MatchmakePayload;
+    const parsedBody = await parseJsonBody<MatchmakePayload>(req);
+    if ('errorResponse' in parsedBody) {
+      return parsedBody.errorResponse;
+    }
+    const body = parsedBody.data;
     const action = body.action ?? 'enqueue';
     const adminClient = createAdminSupabaseClient();
 
     if (action === 'cancel') {
-      await adminClient
+      const { data: cancelledRow } = await adminClient
         .from('matchmaking_queue')
         .update({ status: 'cancelled' })
         .eq('user_id', user.id)
-        .eq('status', 'waiting');
+        .eq('status', 'waiting')
+        .select('study_niche')
+        .maybeSingle();
+
+      if (cancelledRow?.study_niche) {
+        const { count } = await adminClient
+          .from('matchmaking_queue')
+          .select('*', { count: 'exact', head: true })
+          .eq('study_niche', cancelledRow.study_niche)
+          .eq('status', 'waiting');
+
+        await broadcastRealtimeEvent(
+          `matchmaking:${cancelledRow.study_niche}`,
+          'queue_updated',
+          {
+            studyNiche: cancelledRow.study_niche,
+            waitingCount: count ?? 0,
+            neededCount: 5,
+          },
+        );
+      }
 
       return jsonResponse({ status: 'cancelled' });
     }
 
-    if (action === 'leave') {
-      if (!body.roomId) {
-        return jsonResponse({ error: 'roomId is required' }, 400);
+    if (action === 'join') {
+      if (!isUuid(body.roomId)) {
+        return jsonResponse({ error: 'Valid roomId is required' }, 400);
       }
+
+      const { data, error: joinError } = await adminClient.rpc(
+        'join_open_study_room',
+        {
+          p_user_id: user.id,
+          p_room_id: body.roomId.trim(),
+        },
+      );
+
+      if (joinError || !data) {
+        const msg = joinError?.message ?? 'Unable to join room';
+        if (msg.includes('removed') || msg.includes('niche') || msg.includes('private')) {
+          return jsonResponse({ error: msg }, 403);
+        }
+        if (msg.includes('full')) {
+          return jsonResponse({ error: msg }, 409);
+        }
+        if (msg.includes('no longer active')) {
+          return jsonResponse({ error: msg }, 404);
+        }
+        return jsonResponse({ error: 'Unable to join study room' }, 400);
+      }
+
+      const result = data as MatchmakeRpcResult;
+      await broadcastRealtimeEvent(`room:${body.roomId.trim()}`, 'room_members_changed', {
+        roomId: body.roomId.trim(),
+      });
+
+      return jsonResponse({
+        status: 'matched',
+        roomId: result.room_id,
+        studyNiche: result.study_niche,
+        memberCount: result.member_count ?? 1,
+      });
+    }
+
+    if (action === 'leave') {
+      if (!isUuid(body.roomId)) {
+        return jsonResponse({ error: 'Valid roomId is required' }, 400);
+      }
+      const roomId = body.roomId.trim();
+
+      const { data: roomRow } = await adminClient
+        .from('study_rooms')
+        .select('livekit_room_name')
+        .eq('id', roomId)
+        .maybeSingle();
 
       const { error: leaveError } = await adminClient.rpc('leave_study_room', {
         p_user_id: user.id,
-        p_room_id: body.roomId,
+        p_room_id: roomId,
       });
 
       if (leaveError) {
         return jsonResponse({ error: 'Unable to leave room' }, 500);
       }
 
-      await broadcastRealtimeEvent(`room:${body.roomId}`, 'room_members_changed', {
-        roomId: body.roomId,
+      if (roomRow?.livekit_room_name) {
+        try {
+          await removeLiveKitParticipant(roomRow.livekit_room_name, user.id);
+        } catch (err) {
+          console.error(
+            '[group-study-matchmake] LiveKit leave cleanup:',
+            err instanceof Error ? err.message : 'unknown',
+          );
+        }
+      }
+
+      await broadcastRealtimeEvent(`room:${roomId}`, 'room_members_changed', {
+        roomId,
       });
 
       return jsonResponse({ status: 'left' });
+    }
+
+    if (action !== 'enqueue') {
+      return jsonResponse({ error: 'Unsupported action' }, 400);
     }
 
     // Default action: 'enqueue' (atomic 5-6 person niche matchmaking)

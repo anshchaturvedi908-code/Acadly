@@ -5,6 +5,7 @@ export {
   displayNameSchema,
   emailSchema,
   forgotPasswordSchema,
+  isHttpsUrl,
   isTrustedRedirectUri,
   passwordSchema,
   profileUpdateSchema,

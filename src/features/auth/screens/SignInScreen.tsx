@@ -1,26 +1,35 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { StyleSheet, Text, type TextInput, View } from 'react-native';
 
+import { useIsOffline } from '@shared/api';
 import { redactErrorForUser, signInSchema } from '@shared/security';
 import {
   Button,
-  colors,
   Input,
   Screen,
   spacing,
   StatusBanner,
+  type ThemeColors,
+  useThemeStyles,
 } from '@shared/ui';
 
 import { signInWithEmail } from '../api/authApi';
 import { OAuthButtons } from '../components/OAuthButtons';
+import { useAuth } from '../context/AuthContext';
 import type { AuthStackParamList } from '../../../navigation/types';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'SignIn'>;
 
 export function SignInScreen({ navigation }: Props) {
+  const styles = useThemeStyles(createStyles);
+  const isOffline = useIsOffline();
+  const { authError, clearAuthError } = useAuth();
+  const passwordInputRef = useRef<TextInput>(null);
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{
     email?: string;
     password?: string;
@@ -28,7 +37,18 @@ export function SignInScreen({ navigation }: Props) {
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  useEffect(() => {
+    if (authError) {
+      setBannerError(authError);
+      clearAuthError();
+    }
+  }, [authError, clearAuthError]);
+
   const handleSignIn = async () => {
+    if (submitting || isOffline) {
+      return;
+    }
+
     setBannerError(null);
     const parsed = signInSchema.safeParse({ email, password });
 
@@ -63,7 +83,9 @@ export function SignInScreen({ navigation }: Props) {
     <Screen>
       <View style={styles.header}>
         <Text style={styles.brand}>StudySync</Text>
-        <Text style={styles.title}>Welcome back</Text>
+        <Text style={styles.title} accessibilityRole="header">
+          Welcome back
+        </Text>
         <Text style={styles.subtitle}>
           Sign in to access your study rooms, AI tutor, and wellbeing tracker.
         </Text>
@@ -79,24 +101,37 @@ export function SignInScreen({ navigation }: Props) {
         autoComplete="email"
         keyboardType="email-address"
         textContentType="emailAddress"
+        returnKeyType="next"
+        onSubmitEditing={() => passwordInputRef.current?.focus()}
         placeholder="you@example.com"
         error={fieldErrors.email}
       />
 
       <Input
+        ref={passwordInputRef}
         label="Password"
         value={password}
         onChangeText={setPassword}
-        secureTextEntry
+        secureTextEntry={!showPassword}
         autoComplete="password"
         textContentType="password"
+        returnKeyType="done"
+        onSubmitEditing={() => void handleSignIn()}
         placeholder="Enter your password"
         error={fieldErrors.password}
       />
 
       <Button
-        label="Sign In"
+        label={showPassword ? 'Hide Password' : 'Show Password'}
+        variant="ghost"
+        onPress={() => setShowPassword((prev) => !prev)}
+        style={styles.togglePasswordButton}
+      />
+
+      <Button
+        label={isOffline ? 'Offline — Reconnect to Sign In' : 'Sign In'}
         loading={submitting}
+        disabled={isOffline}
         onPress={() => void handleSignIn()}
       />
 
@@ -123,39 +158,47 @@ export function SignInScreen({ navigation }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  header: {
-    marginTop: spacing.lg,
-    marginBottom: spacing.xl,
-  },
-  brand: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.primary,
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
-    marginBottom: spacing.xs,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: colors.text,
-    marginBottom: spacing.xs,
-  },
-  subtitle: {
-    fontSize: 15,
-    lineHeight: 22,
-    color: colors.textSecondary,
-  },
-  forgotButton: {
-    marginTop: spacing.xs,
-  },
-  footer: {
-    marginTop: spacing.xl,
-    alignItems: 'center',
-  },
-  footerText: {
-    fontSize: 14,
-    color: colors.textSecondary,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    header: {
+      marginTop: spacing.lg,
+      marginBottom: spacing.xl,
+    },
+    brand: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.primaryText,
+      letterSpacing: 0.8,
+      textTransform: 'uppercase',
+      marginBottom: spacing.xs,
+    },
+    title: {
+      fontSize: 28,
+      fontWeight: '700',
+      color: colors.text,
+      marginBottom: spacing.xs,
+    },
+    subtitle: {
+      fontSize: 15,
+      lineHeight: 22,
+      color: colors.textSecondary,
+    },
+    togglePasswordButton: {
+      alignSelf: 'flex-end',
+      minHeight: 44,
+      marginTop: -spacing.sm,
+      marginBottom: spacing.sm,
+      paddingHorizontal: spacing.sm,
+    },
+    forgotButton: {
+      marginTop: spacing.xs,
+    },
+    footer: {
+      marginTop: spacing.xl,
+      alignItems: 'center',
+    },
+    footerText: {
+      fontSize: 14,
+      color: colors.textSecondary,
+    },
+  });

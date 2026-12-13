@@ -14,10 +14,10 @@ export type {
   StudyAISessionRow,
   StudyRoomMemberRow,
   StudyRoomRow,
-  WellbeingCheckinRow,
   WellbeingLogRow,
   WellbeingReportRow,
 } from './database.types';
+export { EdgeFunctionError, invokeEdgeFunction } from './edgeFunctions';
 export {
   registerNetworkStatusMonitor,
   useIsOffline,

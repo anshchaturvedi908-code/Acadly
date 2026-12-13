@@ -1,4 +1,4 @@
-import { supabase } from '@shared/api';
+import { invokeEdgeFunction, supabase } from '@shared/api';
 
 import type {
   Counselor,
@@ -9,52 +9,43 @@ import type {
   UpsertWellbeingLogInput,
   WellbeingReport,
 } from '../types';
+import { getLocalCalendarDate } from '../utils/wellbeingSafety';
 
-async function invokeWellbeingFunction<T>(
-  functionName: string,
-  body: Record<string, unknown>,
-): Promise<T> {
-  const { data, error } = await supabase.functions.invoke<T & { error?: string }>(
-    functionName,
-    { body },
-  );
+const REPORT_COLUMNS =
+  'id, user_id, window_start_date, window_end_date, days_analyzed, screening_level, phq9_theme_summary, gad7_theme_summary, behavioral_trends, supportive_recommendations, recommend_professional_support, crisis_flagged, disclaimer, created_at' as const;
 
-  if (error) {
-    throw new Error(error.message || 'Request failed');
-  }
-  if (data && typeof data === 'object' && 'error' in data && data.error) {
-    throw new Error(String(data.error));
-  }
-  if (!data) {
-    throw new Error('Empty response from server');
-  }
-
-  return data;
+function getTimezoneOffsetMinutes(): number {
+  return -new Date().getTimezoneOffset();
 }
 
 export async function fetchWellbeingLogs(
   days = 14,
 ): Promise<{ logs: DecryptedWellbeingLog[]; daysLogged: number }> {
-  return invokeWellbeingFunction('wellbeing-log', {
+  return invokeEdgeFunction('wellbeing-log', {
     action: 'list',
     days,
+    timezoneOffsetMinutes: getTimezoneOffsetMinutes(),
   });
 }
 
 export async function saveDailyWellbeingLog(
   input: UpsertWellbeingLogInput,
 ): Promise<{ log: DecryptedWellbeingLog; crisisKeywordFlagged: boolean }> {
-  return invokeWellbeingFunction('wellbeing-log', {
+  return invokeEdgeFunction('wellbeing-log', {
     action: 'upsert',
     ...input,
+    logDate: input.logDate ?? getLocalCalendarDate(),
+    timezoneOffsetMinutes:
+      input.timezoneOffsetMinutes ?? getTimezoneOffsetMinutes(),
   });
 }
 
 export async function generateWellbeingReport(
   windowDays = 14,
 ): Promise<{ report: WellbeingReport }> {
-  return invokeWellbeingFunction('wellbeing-report', {
+  return invokeEdgeFunction('wellbeing-report', {
     windowDays,
+    timezoneOffsetMinutes: getTimezoneOffsetMinutes(),
   });
 }
 
@@ -63,9 +54,7 @@ export async function fetchWellbeingReports(
 ): Promise<WellbeingReport[]> {
   const { data, error } = await supabase
     .from('wellbeing_reports')
-    .select(
-      'id, user_id, window_start_date, window_end_date, days_analyzed, screening_level, phq9_theme_summary, gad7_theme_summary, behavioral_trends, supportive_recommendations, recommend_professional_support, crisis_flagged, disclaimer, created_at',
-    )
+    .select(REPORT_COLUMNS)
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
     .limit(10);
@@ -75,6 +64,24 @@ export async function fetchWellbeingReports(
   }
 
   return data ?? [];
+}
+
+export async function fetchWellbeingReportById(
+  reportId: string,
+  userId: string,
+): Promise<WellbeingReport | null> {
+  const { data, error } = await supabase
+    .from('wellbeing_reports')
+    .select(REPORT_COLUMNS)
+    .eq('id', reportId)
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (error) {
+    throw error;
+  }
+
+  return data;
 }
 
 export async function fetchVerifiedCounselors(
@@ -150,6 +157,28 @@ export async function createCounselorBooking(
 
   if (error || !data) {
     throw error ?? new Error('Unable to book counselor');
+  }
+
+  return data;
+}
+
+export async function cancelCounselorBooking(
+  bookingId: string,
+  userId: string,
+): Promise<CounselorBooking> {
+  const { data, error } = await supabase
+    .from('counselor_bookings')
+    .update({ status: 'cancelled' })
+    .eq('id', bookingId)
+    .eq('user_id', userId)
+    .eq('status', 'requested')
+    .select(
+      'id, user_id, counselor_id, preferred_slot, preferred_language, session_mode, status, created_at',
+    )
+    .single();
+
+  if (error || !data) {
+    throw error ?? new Error('Unable to cancel booking request');
   }
 
   return data;

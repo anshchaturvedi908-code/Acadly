@@ -10,7 +10,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { OfflineBanner } from './OfflineBanner';
-import { colors, spacing } from './theme';
+import { spacing, type ThemeColors } from './theme';
+import { useThemeStyles } from './ThemeContext';
 
 interface ScreenProps {
   children: React.ReactNode;
@@ -19,6 +20,8 @@ interface ScreenProps {
 }
 
 export function Screen({ children, scrollable = true, style }: ScreenProps) {
+  const styles = useThemeStyles(createStyles);
+
   const content = scrollable ? (
     <ScrollView
       contentContainerStyle={[styles.scrollContent, style]}
@@ -32,11 +35,11 @@ export function Screen({ children, scrollable = true, style }: ScreenProps) {
   );
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <OfflineBanner />
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         {content}
       </KeyboardAvoidingView>
@@ -44,22 +47,23 @@ export function Screen({ children, scrollable = true, style }: ScreenProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  flex: {
-    flex: 1,
-  },
-  container: {
-    flex: 1,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.lg,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.xl,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    safeArea: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    flex: {
+      flex: 1,
+    },
+    container: {
+      flex: 1,
+      paddingHorizontal: spacing.xl,
+      paddingVertical: spacing.lg,
+    },
+    scrollContent: {
+      flexGrow: 1,
+      paddingHorizontal: spacing.xl,
+      paddingVertical: spacing.xl,
+    },
+  });

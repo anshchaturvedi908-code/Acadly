@@ -17,6 +17,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         'StudySync uses your camera during live group study rooms.',
       NSMicrophoneUsageDescription:
         'StudySync uses your microphone for voice discussions in group study rooms.',
+      LSApplicationQueriesSchemes: ['tel'],
     },
   },
   android: {
@@ -26,12 +27,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'android.permission.CAMERA',
       'android.permission.RECORD_AUDIO',
       'android.permission.MODIFY_AUDIO_SETTINGS',
+      'android.permission.BLUETOOTH_CONNECT',
+      'android.permission.POST_NOTIFICATIONS',
     ],
   },
   plugins: [
     'expo-secure-store',
     'expo-web-browser',
-    '@livekit/react-native-expo-plugin',
+    ['@livekit/react-native-expo-plugin', { android: { audioType: 'communication' } }],
     './plugins/withFocusMode',
   ],
   experiments: {

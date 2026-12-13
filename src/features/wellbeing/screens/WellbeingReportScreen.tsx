@@ -1,12 +1,24 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '@features/auth';
-import { Button, colors, radii, Screen, spacing } from '@shared/ui';
+import {
+  Button,
+  radii,
+  Screen,
+  spacing,
+  StatusBanner,
+  type ThemeColors,
+  useTheme,
+  useThemeStyles,
+} from '@shared/ui';
 
 import { CrisisHelplineBanner } from '../components/CrisisHelplineBanner';
-import { useWellbeingReports } from '../hooks/useWellbeing';
+import {
+  useWellbeingReportById,
+  useWellbeingReports,
+} from '../hooks/useWellbeing';
 import type { WellbeingStackParamList } from '../../../navigation/types';
 
 type Props = NativeStackScreenProps<WellbeingStackParamList, 'WellbeingReport'>;
@@ -19,18 +31,87 @@ const LEVEL_LABELS: Record<string, string> = {
 };
 
 export function WellbeingReportScreen({ route, navigation }: Props) {
-  const { reportId } = route.params;
+  const { colors } = useTheme();
+  const styles = useThemeStyles(createStyles);
+  const reportId = route.params?.reportId ?? '';
   const { userId } = useAuth();
-  const { data: reports = [] } = useWellbeingReports(userId);
+  const {
+    data: reports = [],
+    isLoading: isListLoading,
+    isError: isListError,
+    refetch: refetchList,
+  } = useWellbeingReports(userId);
+  const cachedMatch = reports.find((r) => r.id === reportId);
 
-  const report = reports.find((r) => r.id === reportId) ?? reports[0];
+  const {
+    data: fetchedMatch,
+    isLoading: isSingleLoading,
+    isError: isSingleError,
+    refetch: refetchSingle,
+  } = useWellbeingReportById(cachedMatch ? '' : reportId, userId);
+
+  const report = cachedMatch ?? fetchedMatch ?? null;
+
+  const goBackSafe = () => {
+    if (navigation.canGoBack()) {
+      navigation.goBack();
+    } else {
+      navigation.navigate('WellbeingHome');
+    }
+  };
+
+  if (!reportId) {
+    return (
+      <Screen>
+        <Text style={styles.title} accessibilityRole="header">
+          Wellbeing &amp; Stress Screening
+        </Text>
+        <StatusBanner message="Invalid screening report link." tone="error" />
+        <Button label="Back to Wellbeing" onPress={goBackSafe} />
+      </Screen>
+    );
+  }
+
+  if (!report && (isListLoading || isSingleLoading)) {
+    return (
+      <Screen scrollable={false} style={styles.centered}>
+        <ActivityIndicator size="large" color={colors.primaryText} />
+        <Text style={styles.body}>Loading screening report…</Text>
+      </Screen>
+    );
+  }
+
+  if (!report && (isListError || isSingleError)) {
+    return (
+      <Screen>
+        <Text style={styles.title} accessibilityRole="header">
+          Wellbeing &amp; Stress Screening
+        </Text>
+        <StatusBanner
+          message="Unable to load screening report. Check your connection and retry."
+          tone="error"
+        />
+        <Button
+          label="Retry"
+          onPress={() => {
+            void refetchList();
+            void refetchSingle();
+          }}
+          style={styles.backSpacing}
+        />
+        <Button label="Back to Wellbeing" variant="secondary" onPress={goBackSafe} />
+      </Screen>
+    );
+  }
 
   if (!report) {
     return (
       <Screen>
-        <Text style={styles.title}>Wellbeing &amp; Stress Screening</Text>
+        <Text style={styles.title} accessibilityRole="header">
+          Wellbeing &amp; Stress Screening
+        </Text>
         <Text style={styles.body}>Report not found.</Text>
-        <Button label="Back" onPress={() => navigation.goBack()} />
+        <Button label="Back to Wellbeing" onPress={goBackSafe} />
       </Screen>
     );
   }
@@ -40,7 +121,12 @@ export function WellbeingReportScreen({ route, navigation }: Props) {
 
   return (
     <Screen>
-      <Text style={styles.title}>Wellbeing &amp; Stress Screening</Text>
+      <View style={styles.headerRow}>
+        <Text style={styles.title} accessibilityRole="header">
+          Wellbeing &amp; Stress Screening
+        </Text>
+        <Button label="Back" variant="ghost" onPress={goBackSafe} />
+      </View>
       <Text style={styles.subtitle}>
         Window: {report.window_start_date} to {report.window_end_date} (
         {report.days_analyzed} days analyzed)
@@ -104,6 +190,8 @@ export function WellbeingReportScreen({ route, navigation }: Props) {
         ))}
       </View>
 
+      {!isUrgent ? <CrisisHelplineBanner prominent={false} /> : null}
+
       <View style={styles.disclaimerCard}>
         <Text style={styles.disclaimerTitle}>Medical Disclaimer</Text>
         <Text style={styles.disclaimerText}>{report.disclaimer}</Text>
@@ -112,101 +200,117 @@ export function WellbeingReportScreen({ route, navigation }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  title: {
-    fontSize: 25,
-    fontWeight: '700',
-    color: colors.text,
-    marginBottom: spacing.xs,
-  },
-  subtitle: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    marginBottom: spacing.lg,
-  },
-  levelCard: {
-    borderRadius: radii.lg,
-    padding: spacing.lg,
-    borderWidth: 1,
-    marginBottom: spacing.lg,
-  },
-  levelCardStandard: {
-    backgroundColor: colors.primarySoft,
-    borderColor: '#BFDBFE',
-  },
-  levelCardUrgent: {
-    backgroundColor: colors.dangerSoft,
-    borderColor: '#FCA5A5',
-  },
-  levelHeading: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textSecondary,
-    textTransform: 'uppercase',
-    marginBottom: 4,
-  },
-  levelValue: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: colors.primary,
-  },
-  urgentText: {
-    color: colors.danger,
-  },
-  counselorCta: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    padding: spacing.lg,
-    borderWidth: 1,
-    borderColor: colors.primary,
-    marginBottom: spacing.lg,
-  },
-  ctaTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.primary,
-    marginBottom: spacing.xs,
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    padding: spacing.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    marginBottom: spacing.md,
-  },
-  cardTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.text,
-    marginBottom: spacing.xs,
-  },
-  body: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.textSecondary,
-  },
-  bullet: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.textSecondary,
-    marginBottom: 4,
-  },
-  disclaimerCard: {
-    backgroundColor: colors.surfaceMuted,
-    borderRadius: radii.md,
-    padding: spacing.md,
-    marginTop: spacing.xs,
-  },
-  disclaimerTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.text,
-    marginBottom: 4,
-  },
-  disclaimerText: {
-    fontSize: 12,
-    lineHeight: 17,
-    color: colors.textSecondary,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    centered: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.md,
+    },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+    },
+    title: {
+      flex: 1,
+      fontSize: 25,
+      fontWeight: '700',
+      color: colors.text,
+      marginBottom: spacing.xs,
+    },
+    subtitle: {
+      fontSize: 13,
+      color: colors.textSecondary,
+      marginBottom: spacing.lg,
+    },
+    backSpacing: {
+      marginBottom: spacing.sm,
+    },
+    levelCard: {
+      borderRadius: radii.lg,
+      padding: spacing.lg,
+      borderWidth: 1,
+      marginBottom: spacing.lg,
+    },
+    levelCardStandard: {
+      backgroundColor: colors.primarySoft,
+      borderColor: colors.primaryBorder,
+    },
+    levelCardUrgent: {
+      backgroundColor: colors.dangerSoft,
+      borderColor: colors.dangerBorderStrong,
+    },
+    levelHeading: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.textSecondary,
+      textTransform: 'uppercase',
+      marginBottom: 4,
+    },
+    levelValue: {
+      fontSize: 17,
+      fontWeight: '700',
+      color: colors.primaryText,
+    },
+    urgentText: {
+      color: colors.dangerText,
+    },
+    counselorCta: {
+      backgroundColor: colors.surface,
+      borderRadius: radii.lg,
+      padding: spacing.lg,
+      borderWidth: 1,
+      borderColor: colors.primaryText,
+      marginBottom: spacing.lg,
+    },
+    ctaTitle: {
+      fontSize: 16,
+      fontWeight: '700',
+      color: colors.primaryText,
+      marginBottom: spacing.xs,
+    },
+    card: {
+      backgroundColor: colors.surface,
+      borderRadius: radii.lg,
+      padding: spacing.lg,
+      borderWidth: 1,
+      borderColor: colors.border,
+      marginBottom: spacing.md,
+    },
+    cardTitle: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.text,
+      marginBottom: spacing.xs,
+    },
+    body: {
+      fontSize: 14,
+      lineHeight: 20,
+      color: colors.textSecondary,
+    },
+    bullet: {
+      fontSize: 14,
+      lineHeight: 20,
+      color: colors.textSecondary,
+      marginBottom: 4,
+    },
+    disclaimerCard: {
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: radii.md,
+      padding: spacing.md,
+      marginTop: spacing.xs,
+    },
+    disclaimerTitle: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.text,
+      marginBottom: 4,
+    },
+    disclaimerText: {
+      fontSize: 12,
+      lineHeight: 17,
+      color: colors.textSecondary,
+    },
+  });

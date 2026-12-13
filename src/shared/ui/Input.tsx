@@ -7,7 +7,8 @@ import {
   View,
 } from 'react-native';
 
-import { colors, radii, spacing } from './theme';
+import { radii, spacing, type ThemeColors } from './theme';
+import { useTheme, useThemeStyles } from './ThemeContext';
 
 interface InputProps extends TextInputProps {
   label: string;
@@ -15,20 +16,22 @@ interface InputProps extends TextInputProps {
   helperText?: string;
 }
 
-export function Input({
-  label,
-  error,
-  helperText,
-  style,
-  ...props
-}: InputProps) {
+export const Input = React.forwardRef<TextInput, InputProps>(function Input(
+  { label, error, helperText, style, accessibilityLabel, ...props },
+  ref,
+) {
   const [focused, setFocused] = useState(false);
+  const { colors, isDark } = useTheme();
+  const styles = useThemeStyles(createStyles);
 
   return (
     <View style={styles.container}>
       <Text style={styles.label}>{label}</Text>
       <TextInput
+        ref={ref}
+        accessibilityLabel={accessibilityLabel ?? label}
         placeholderTextColor={colors.textMuted}
+        keyboardAppearance={isDark ? 'dark' : 'light'}
         onFocus={(event) => {
           setFocused(true);
           props.onFocus?.(event);
@@ -46,49 +49,52 @@ export function Input({
         {...props}
       />
       {error ? (
-        <Text style={styles.errorText}>{error}</Text>
+        <Text accessibilityRole="alert" style={styles.errorText}>
+          {error}
+        </Text>
       ) : helperText ? (
         <Text style={styles.helperText}>{helperText}</Text>
       ) : null}
     </View>
   );
-}
-
-const styles = StyleSheet.create({
-  container: {
-    marginBottom: spacing.lg,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.text,
-    marginBottom: spacing.xs,
-  },
-  input: {
-    minHeight: 48,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    fontSize: 15,
-    color: colors.text,
-  },
-  inputFocused: {
-    borderColor: colors.borderFocused,
-  },
-  inputError: {
-    borderColor: colors.danger,
-  },
-  errorText: {
-    marginTop: spacing.xs,
-    fontSize: 12,
-    color: colors.danger,
-  },
-  helperText: {
-    marginTop: spacing.xs,
-    fontSize: 12,
-    color: colors.textSecondary,
-  },
 });
+
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    container: {
+      marginBottom: spacing.lg,
+    },
+    label: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: colors.text,
+      marginBottom: spacing.xs,
+    },
+    input: {
+      minHeight: 48,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      fontSize: 15,
+      color: colors.text,
+    },
+    inputFocused: {
+      borderColor: colors.borderFocused,
+    },
+    inputError: {
+      borderColor: colors.dangerText,
+    },
+    errorText: {
+      marginTop: spacing.xs,
+      fontSize: 12,
+      color: colors.dangerText,
+    },
+    helperText: {
+      marginTop: spacing.xs,
+      fontSize: 12,
+      color: colors.textSecondary,
+    },
+  });

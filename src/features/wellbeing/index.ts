@@ -1,8 +1,10 @@
 export {
+  cancelCounselorBooking,
   createCounselorBooking,
   fetchCounselorBookings,
   fetchVerifiedCounselors,
   fetchWellbeingLogs,
+  fetchWellbeingReportById,
   fetchWellbeingReports,
   generateWellbeingReport,
   saveDailyWellbeingLog,
@@ -10,12 +12,14 @@ export {
 export { CrisisHelplineBanner } from './components/CrisisHelplineBanner';
 export { ScaleSelector } from './components/ScaleSelector';
 export {
+  useCancelCounselorBooking,
   useCounselorBookings,
   useCreateCounselorBooking,
   useGenerateWellbeingReport,
   useSaveWellbeingLog,
   useVerifiedCounselors,
   useWellbeingLogs,
+  useWellbeingReportById,
   useWellbeingReports,
 } from './hooks/useWellbeing';
 export { CounselorDirectoryScreen } from './screens/CounselorDirectoryScreen';
@@ -25,16 +29,15 @@ export type {
   Counselor,
   CounselorBooking,
   CounselorFilterOptions,
-  CreateCheckinInput,
   CreateCounselorBookingInput,
   DecryptedWellbeingLog,
   UpsertWellbeingLogInput,
-  WellbeingCheckin,
   WellbeingReport,
 } from './types';
 export {
   CRISIS_HELPLINES,
   detectClientCrisisKeywords,
   getAdaptiveFollowUpQuestion,
+  getLocalCalendarDate,
   WELLBEING_DISCLAIMER,
 } from './utils/wellbeingSafety';

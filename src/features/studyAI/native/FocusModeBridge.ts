@@ -21,35 +21,61 @@ export const ESSENTIAL_APPS: readonly EssentialAppOption[] = [
     label: 'Emergency SOS',
     description: 'Always allowed for safety and emergency calls.',
     locked: true,
-    androidPackages: ['com.android.emergency'],
+    androidPackages: [
+      'com.android.emergency',
+      'com.samsung.android.emergency',
+    ],
     iosBundleIds: ['com.apple.mobilephone'],
   },
   {
     id: 'phone',
     label: 'Phone',
     description: 'Incoming and outgoing voice calls.',
-    androidPackages: ['com.android.dialer', 'com.google.android.dialer'],
+    androidPackages: [
+      'com.android.dialer',
+      'com.google.android.dialer',
+      'com.samsung.android.dialer',
+      'com.samsung.android.incallui',
+      'com.android.incallui',
+      'com.oneplus.dialer',
+    ],
     iosBundleIds: ['com.apple.mobilephone'],
   },
   {
     id: 'messages',
     label: 'Messages',
     description: 'Essential SMS and urgent texts.',
-    androidPackages: ['com.android.mms', 'com.google.android.apps.messaging'],
+    androidPackages: [
+      'com.android.mms',
+      'com.google.android.apps.messaging',
+      'com.samsung.android.messaging',
+    ],
     iosBundleIds: ['com.apple.MobileSMS'],
   },
   {
     id: 'calculator',
     label: 'Calculator',
     description: 'Quick math and formula calculations.',
-    androidPackages: ['com.android.calculator2', 'com.google.android.calculator'],
+    androidPackages: [
+      'com.android.calculator2',
+      'com.google.android.calculator',
+      'com.sec.android.app.popupcalculator',
+      'com.miui.calculator',
+      'com.coloros.calculator',
+      'com.oneplus.calculator',
+    ],
     iosBundleIds: ['com.apple.calculator'],
   },
   {
     id: 'clock',
     label: 'Clock & Alarms',
     description: 'System timers and alarms.',
-    androidPackages: ['com.android.deskclock', 'com.google.android.deskclock'],
+    androidPackages: [
+      'com.android.deskclock',
+      'com.google.android.deskclock',
+      'com.sec.android.app.clockpackage',
+      'com.oneplus.deskclock',
+    ],
     iosBundleIds: ['com.apple.mobiletimer'],
   },
 ] as const;
@@ -132,8 +158,11 @@ export const FocusModeBridge = {
     if (!nativeModule) {
       return false;
     }
-    const identifiers = resolvePlatformIdentifiers(whitelistedAppIds);
     const endsAtEpochMs = new Date(endsAtIso).getTime();
+    if (!Number.isFinite(endsAtEpochMs) || endsAtEpochMs <= Date.now()) {
+      return false;
+    }
+    const identifiers = resolvePlatformIdentifiers(whitelistedAppIds);
     await nativeModule.startFocusSession(identifiers, endsAtEpochMs);
     return true;
   },

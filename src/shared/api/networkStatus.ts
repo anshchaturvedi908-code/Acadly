@@ -4,26 +4,29 @@ import { AppState, type AppStateStatus, Platform } from 'react-native';
 
 import { getClientEnv } from '@shared/config/env';
 
+let probeSequence = 0;
+
 async function checkReachability(): Promise<boolean> {
   if (Platform.OS === 'web' && typeof navigator !== 'undefined') {
     return navigator.onLine;
   }
 
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 3500);
+
   try {
     const env = getClientEnv();
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
-
     const response = await fetch(`${env.supabaseUrl}/auth/v1/health`, {
       method: 'GET',
       headers: { apikey: env.supabaseAnonKey },
       signal: controller.signal,
     });
-    clearTimeout(timeoutId);
     // Any HTTP response (even 401/404) proves network reachability
     return response.status >= 100;
   } catch {
     return false;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
@@ -32,9 +35,14 @@ async function checkReachability(): Promise<boolean> {
  * checks so mutations pause cleanly and cached views remain available offline.
  */
 export function registerNetworkStatusMonitor(): () => void {
+  let active = true;
+
   const sync = () => {
+    const seq = ++probeSequence;
     void checkReachability().then((online) => {
-      onlineManager.setOnline(online);
+      if (active && seq === probeSequence) {
+        onlineManager.setOnline(online);
+      }
     });
   };
 
@@ -52,12 +60,19 @@ export function registerNetworkStatusMonitor(): () => void {
   const intervalId = setInterval(sync, 20_000);
 
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
-    const onOnline = () => onlineManager.setOnline(true);
-    const onOffline = () => onlineManager.setOnline(false);
+    const onOnline = () => {
+      probeSequence += 1;
+      onlineManager.setOnline(true);
+    };
+    const onOffline = () => {
+      probeSequence += 1;
+      onlineManager.setOnline(false);
+    };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
 
     return () => {
+      active = false;
       appStateSub.remove();
       clearInterval(intervalId);
       window.removeEventListener('online', onOnline);
@@ -66,6 +81,7 @@ export function registerNetworkStatusMonitor(): () => void {
   }
 
   return () => {
+    active = false;
     appStateSub.remove();
     clearInterval(intervalId);
   };

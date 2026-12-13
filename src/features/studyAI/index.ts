@@ -1,4 +1,5 @@
 export {
+  abandonStudySession,
   createStudySessionWithMaterial,
   fetchFocusPreferences,
   fetchStudySessionById,
@@ -8,6 +9,7 @@ export {
   submitPostSessionQuiz,
 } from './api/studyAiApi';
 export {
+  useAbandonStudySession,
   useFocusPreferences,
   usePostSessionQuiz,
   useStartStudySession,

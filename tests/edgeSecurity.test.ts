@@ -3,6 +3,10 @@ import crypto from 'node:crypto';
 import test from 'node:test';
 
 import {
+  isUuid,
+  stripMarkdownCodeFence,
+} from '../supabase/functions/_shared/cors.ts';
+import {
   sanitizeForLlmPrompt,
   sanitizePlainText,
 } from '../supabase/functions/_shared/sanitize.ts';
@@ -19,9 +23,19 @@ test('sanitizeForLlmPrompt neutralizes prompt injection delimiters and wraps unt
   assert.equal(sanitized.includes('```'), false);
 });
 
-test('sanitizePlainText truncates cleanly to max length', () => {
+test('sanitizePlainText preserves inequalities while stripping tags and zero-width chars', () => {
   const longText = 'a'.repeat(300);
   assert.equal(sanitizePlainText(longText, 120).length, 120);
+  assert.equal(
+    sanitizePlainText('score < 5 & <b>bold</b>\u200B', 100),
+    'score < 5 & bold',
+  );
+});
+
+test('isUuid and stripMarkdownCodeFence validate identifiers and LLM JSON output', () => {
+  assert.equal(isUuid('11111111-1111-4111-8111-111111111101'), true);
+  assert.equal(isUuid('not-a-uuid'), false);
+  assert.equal(stripMarkdownCodeFence('```json\n{"ok":true}\n```'), '{"ok":true}');
 });
 
 test('AES-256-GCM encryption pattern with userId AAD rejects tampered userId', async () => {

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+const isDevMode = (): boolean => typeof __DEV__ !== 'undefined' && __DEV__;
+
 const clientEnvSchema = z.object({
   supabaseUrl: z
     .string()
@@ -7,7 +9,7 @@ const clientEnvSchema = z.object({
     .refine(
       (url) =>
         url.startsWith('https://') ||
-        (__DEV__ &&
+        (isDevMode() &&
           (url.startsWith('http://localhost:') ||
             url.startsWith('http://127.0.0.1:'))),
       'EXPO_PUBLIC_SUPABASE_URL must use HTTPS in production',

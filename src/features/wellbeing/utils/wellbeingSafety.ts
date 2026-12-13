@@ -1,11 +1,16 @@
 const SEVERE_DISTRESS_PATTERNS: readonly RegExp[] = [
   /\bsuicid(e|al)\b/i,
-  /\bkill\s+myself\b/i,
-  /\bend\s+my\s+life\b/i,
-  /\bwant\s+to\s+die\b/i,
-  /\bself[- ]?harm\b/i,
-  /\bhurt\s+myself\b/i,
-  /\bnot\s+worth\s+living\b/i,
+  /\b(kms|kys)\b/i,
+  /\bkill\s+(myself|me)\b/i,
+  /\b(end|ending)\s+(my\s+life|it\s+all)\b/i,
+  /\btake\s+my\s+own\s+life\b/i,
+  /\b((want|don'?t\s+want|do\s+not\s+want)\s+to|wanna)\s+(die|live)\b/i,
+  /\b(wish|wishing)\s+i\s+(was|were)\s+dead\b/i,
+  /\bbetter\s+off\s+dead\b/i,
+  /\bself[- ]?harm(ing)?\b/i,
+  /\b(hurt|cut|hang)\s+myself\b/i,
+  /\boverdos(e|ing)\b/i,
+  /\b(not\s+worth|no\s+point\s+in)\s+living\b/i,
   /\bno\s+reason\s+to\s+live\b/i,
   /\bcan'?t\s+go\s+on\b/i,
 ];
@@ -26,11 +31,35 @@ export const CRISIS_HELPLINES = {
 export const WELLBEING_DISCLAIMER =
   'This Wellbeing & Stress Screening is an informational wellness summary and is NOT a medical diagnosis or a substitute for professional mental health care.';
 
+function normalizeCrisisText(raw: string): string {
+  return raw
+    .normalize('NFKC')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function detectClientCrisisKeywords(text?: string | null): boolean {
   if (!text) {
     return false;
   }
-  return SEVERE_DISTRESS_PATTERNS.some((pattern) => pattern.test(text));
+  const normalized = normalizeCrisisText(text);
+  const tagSeparatedRemoved = normalizeCrisisText(
+    text.replace(/<\/?[a-zA-Z!/?][^>]*>?/g, ' ').replace(/[<>]/g, ' '),
+  );
+  return (
+    SEVERE_DISTRESS_PATTERNS.some((pattern) => pattern.test(normalized)) ||
+    SEVERE_DISTRESS_PATTERNS.some((pattern) => pattern.test(tagSeparatedRemoved))
+  );
+}
+
+export function getLocalCalendarDate(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 export function getAdaptiveFollowUpQuestion(metrics: {

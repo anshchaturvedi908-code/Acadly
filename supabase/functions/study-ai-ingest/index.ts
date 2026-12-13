@@ -1,4 +1,8 @@
-import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
+import {
+  corsHeaders,
+  jsonResponse,
+  parseJsonBody,
+} from '../_shared/cors.ts';
 import { enforceRateLimit } from '../_shared/rateLimit.ts';
 import { sanitizePlainText } from '../_shared/sanitize.ts';
 import { createUserSupabaseClient } from '../_shared/supabaseClient.ts';
@@ -13,9 +17,33 @@ interface IngestPayload {
 }
 
 const MAX_CONTEXT_CHARS = 30_000;
+const ALLOWED_MIME_TYPES = new Set([
+  'application/pdf',
+  'text/plain',
+  'text/markdown',
+]);
 
 function decodePdfLiteralString(raw: string): string {
+  // Handle UTF-16BE BOM (\xFE\xFF) strings produced by some PDF generators
+  if (
+    raw.length >= 4 &&
+    raw.charCodeAt(0) === 0xfe &&
+    raw.charCodeAt(1) === 0xff
+  ) {
+    let out = '';
+    for (let i = 2; i + 1 < raw.length; i += 2) {
+      const code = (raw.charCodeAt(i) << 8) | raw.charCodeAt(i + 1);
+      if (code >= 32 || code === 10 || code === 9) {
+        out += String.fromCharCode(code);
+      }
+    }
+    return out;
+  }
+
   return raw
+    .replace(/\\([0-7]{1,3})/g, (_m, oct: string) =>
+      String.fromCharCode(Number.parseInt(oct, 8)),
+    )
     .replace(/\\n/g, '\n')
     .replace(/\\r/g, ' ')
     .replace(/\\t/g, ' ')
@@ -86,7 +114,8 @@ async function extractTextFromFile(
 
   while ((match = streamRegex.exec(latin1)) !== null && streamCount < 60) {
     streamCount += 1;
-    const startOffset = match.index + match[0].indexOf(match[1]);
+    const headerMatch = match[0].match(/^stream\r?\n/);
+    const startOffset = match.index + (headerMatch ? headerMatch[0].length : 7);
     const endOffset = startOffset + match[1].length;
     const streamBytes = bytes.slice(startOffset, endOffset);
     const inflated = await tryInflateStream(streamBytes);
@@ -107,7 +136,10 @@ async function extractTextFromFile(
   // Fallback for ASCII text fragments if PDF lacks standard text operators
   const asciiMatches = latin1.match(/[A-Za-z0-9.,;:!?'"()\- ]{12,}/g) ?? [];
   return asciiMatches
-    .filter((segment) => !segment.includes('endobj') && !segment.includes('FlateDecode'))
+    .filter(
+      (segment) =>
+        !segment.includes('endobj') && !segment.includes('FlateDecode'),
+    )
     .join(' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -122,6 +154,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return jsonResponse({ error: 'Method not allowed' }, 405);
   }
 
+  let fileStoragePathToCleanup: string | null = null;
+  let userClientForCleanup: ReturnType<typeof createUserSupabaseClient> | null =
+    null;
+
   try {
     const authHeader = req.headers.get('Authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -129,6 +165,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     const userClient = createUserSupabaseClient(authHeader);
+    userClientForCleanup = userClient;
     const {
       data: { user },
       error: authError,
@@ -148,7 +185,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return rateLimitRes;
     }
 
-    const body = (await req.json()) as IngestPayload;
+    const parsedBody = await parseJsonBody<IngestPayload>(req);
+    if ('errorResponse' in parsedBody) {
+      return parsedBody.errorResponse;
+    }
+    const body = parsedBody.data;
     const durationMinutes = Number(body.durationMinutes ?? 25);
 
     if (
@@ -162,16 +203,22 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    const subjectTopic = body.subjectTopic
-      ? sanitizePlainText(body.subjectTopic, 160) || null
-      : null;
-    const pastedNotes = body.pastedNotes
-      ? sanitizePlainText(body.pastedNotes, MAX_CONTEXT_CHARS) || null
-      : null;
-    const fileStoragePath = body.fileStoragePath?.trim() || null;
-    const fileName = body.fileName
-      ? sanitizePlainText(body.fileName, 255) || null
-      : null;
+    const subjectTopic =
+      typeof body.subjectTopic === 'string'
+        ? sanitizePlainText(body.subjectTopic, 160) || null
+        : null;
+    const pastedNotes =
+      typeof body.pastedNotes === 'string'
+        ? sanitizePlainText(body.pastedNotes, MAX_CONTEXT_CHARS) || null
+        : null;
+    const fileStoragePath =
+      typeof body.fileStoragePath === 'string'
+        ? body.fileStoragePath.trim() || null
+        : null;
+    const fileName =
+      typeof body.fileName === 'string'
+        ? sanitizePlainText(body.fileName, 255) || null
+        : null;
 
     if (!subjectTopic && !pastedNotes && !fileStoragePath) {
       return jsonResponse(
@@ -183,15 +230,30 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
     }
 
+    if (
+      body.mimeType &&
+      typeof body.mimeType === 'string' &&
+      !ALLOWED_MIME_TYPES.has(body.mimeType)
+    ) {
+      return jsonResponse(
+        { error: 'Only PDF, plain text, and Markdown files are supported' },
+        400,
+      );
+    }
+
     let extractedFileText = '';
     let sourceType: 'topic' | 'notes' | 'file' = 'topic';
 
     if (fileStoragePath) {
-      // Strictly verify caller owns the uploaded storage prefix
-      if (!fileStoragePath.startsWith(`${user.id}/`)) {
+      // Strictly verify caller owns the uploaded storage prefix and no traversal
+      if (
+        !fileStoragePath.startsWith(`${user.id}/`) ||
+        fileStoragePath.includes('..')
+      ) {
         return jsonResponse({ error: 'Forbidden file path' }, 403);
       }
 
+      fileStoragePathToCleanup = fileStoragePath;
       const { data: blob, error: downloadError } = await userClient.storage
         .from('study-materials')
         .download(fileStoragePath);
@@ -203,14 +265,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
         );
       }
 
-      extractedFileText = await extractTextFromFile(
-        blob,
-        body.mimeType,
-        fileName ?? undefined,
+      extractedFileText = sanitizePlainText(
+        await extractTextFromFile(blob, body.mimeType, fileName ?? undefined),
+        MAX_CONTEXT_CHARS,
       );
-
-      // Remove temporary file immediately after extraction
-      await userClient.storage.from('study-materials').remove([fileStoragePath]);
       sourceType = 'file';
     } else if (pastedNotes) {
       sourceType = 'notes';
@@ -291,5 +349,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
       err instanceof Error ? err.message : 'unknown',
     );
     return jsonResponse({ error: 'Internal server error' }, 500);
+  } finally {
+    if (fileStoragePathToCleanup && userClientForCleanup) {
+      await userClientForCleanup.storage
+        .from('study-materials')
+        .remove([fileStoragePathToCleanup])
+        .catch(() => undefined);
+    }
   }
 });

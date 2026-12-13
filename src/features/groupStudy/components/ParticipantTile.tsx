@@ -1,9 +1,10 @@
 import { VideoTrack } from '@livekit/react-native';
 import { Track } from 'livekit-client';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { colors, radii, spacing } from '@shared/ui';
+import { isHttpsUrl } from '@shared/security';
+import { radii, spacing, type ThemeColors, useThemeStyles } from '@shared/ui';
 
 import type { ParticipantMediaState } from '../hooks/useGroupStudyRoom';
 
@@ -25,6 +26,13 @@ export const ParticipantTile = React.memo(function ParticipantTile({
   audioOnlyMode,
   onRequestVoteRemove,
 }: ParticipantTileProps) {
+  const styles = useThemeStyles(createStyles);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [item.avatarUrl]);
+
   const cameraPub = item.participant.getTrackPublication(Track.Source.Camera);
   const hasRenderableTrack = Boolean(cameraPub?.track);
 
@@ -33,6 +41,9 @@ export const ParticipantTile = React.memo(function ParticipantTile({
     item.isCameraEnabled &&
     !item.isVideoPaused &&
     !audioOnlyMode;
+
+  const safeAvatarUrl =
+    !avatarFailed && isHttpsUrl(item.avatarUrl) ? item.avatarUrl : null;
 
   return (
     <View style={[styles.tile, item.isSpeaking && styles.tileSpeaking]}>
@@ -49,10 +60,11 @@ export const ParticipantTile = React.memo(function ParticipantTile({
         />
       ) : (
         <View style={styles.avatarContainer}>
-          {item.avatarUrl ? (
+          {safeAvatarUrl ? (
             <Image
-              source={{ uri: item.avatarUrl }}
+              source={{ uri: safeAvatarUrl }}
               style={styles.avatarImage}
+              onError={() => setAvatarFailed(true)}
               accessibilityLabel={`${item.displayName} avatar`}
             />
           ) : (
@@ -84,13 +96,14 @@ export const ParticipantTile = React.memo(function ParticipantTile({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Vote to remove ${item.displayName}`}
+            hitSlop={8}
             onPress={() => onRequestVoteRemove(item.key, item.displayName)}
             style={({ pressed }) => [
               styles.voteButton,
               pressed && styles.pressed,
             ]}
           >
-            <Text style={styles.voteButtonText}>Vote Remove</Text>
+            <Text style={styles.voteButtonText}>Vote</Text>
           </Pressable>
         ) : null}
       </View>
@@ -98,97 +111,102 @@ export const ParticipantTile = React.memo(function ParticipantTile({
   );
 });
 
-const styles = StyleSheet.create({
-  tile: {
-    flex: 1,
-    minHeight: 200,
-    backgroundColor: '#0F172A',
-    borderRadius: radii.lg,
-    overflow: 'hidden',
-    borderWidth: 2,
-    borderColor: '#1E293B',
-    marginBottom: spacing.md,
-  },
-  tileSpeaking: {
-    borderColor: '#22C55E',
-  },
-  videoSurface: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  avatarContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.lg,
-  },
-  avatarImage: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: '#1E293B',
-  },
-  avatarFallback: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarInitials: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  pausedLabel: {
-    marginTop: spacing.sm,
-    fontSize: 12,
-    color: '#CBD5E1',
-  },
-  overlayBottom: {
-    position: 'absolute',
-    left: spacing.sm,
-    right: spacing.sm,
-    bottom: spacing.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.xs,
-  },
-  namePill: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: 'rgba(15, 23, 42, 0.82)',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.sm,
-    gap: spacing.sm,
-  },
-  nameText: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#FFFFFF',
-  },
-  micBadge: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#93C5FD',
-  },
-  voteButton: {
-    backgroundColor: 'rgba(220, 38, 38, 0.88)',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.sm,
-  },
-  voteButtonText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  pressed: {
-    opacity: 0.8,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    tile: {
+      flex: 1,
+      minHeight: 200,
+      backgroundColor: colors.videoTile,
+      borderRadius: radii.lg,
+      overflow: 'hidden',
+      borderWidth: 2,
+      borderColor: colors.videoTileBorder,
+      marginBottom: spacing.md,
+    },
+    tileSpeaking: {
+      borderColor: colors.videoTileSpeaking,
+    },
+    videoSurface: {
+      ...StyleSheet.absoluteFillObject,
+    },
+    avatarContainer: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: spacing.lg,
+    },
+    avatarImage: {
+      width: 72,
+      height: 72,
+      borderRadius: 36,
+      backgroundColor: colors.videoTileAvatarBg,
+    },
+    avatarFallback: {
+      width: 72,
+      height: 72,
+      borderRadius: 36,
+      backgroundColor: colors.primary,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    avatarInitials: {
+      fontSize: 24,
+      fontWeight: '700',
+      color: colors.onPrimary,
+    },
+    pausedLabel: {
+      marginTop: spacing.sm,
+      fontSize: 12,
+      color: colors.videoTilePaused,
+    },
+    overlayBottom: {
+      position: 'absolute',
+      left: spacing.sm,
+      right: spacing.sm,
+      bottom: spacing.sm,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.xs,
+    },
+    namePill: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: colors.videoTileOverlay,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
+      borderRadius: radii.sm,
+      gap: spacing.sm,
+    },
+    nameText: {
+      flex: 1,
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.onPrimary,
+    },
+    micBadge: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.videoTileMic,
+    },
+    voteButton: {
+      minHeight: 34,
+      minWidth: 52,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.videoTileVoteBg,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
+      borderRadius: radii.sm,
+    },
+    voteButtonText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.onDanger,
+    },
+    pressed: {
+      opacity: 0.8,
+    },
+  });

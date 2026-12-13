@@ -1,18 +1,8 @@
 import type {
   CounselorBookingRow,
   CounselorRow,
-  WellbeingCheckinRow,
   WellbeingReportRow,
 } from '@shared/api';
-
-export type WellbeingCheckin = WellbeingCheckinRow;
-
-export interface CreateCheckinInput {
-  mood_score: number;
-  stress_level: number;
-  focus_minutes: number;
-  reflection_note?: string | null;
-}
 
 export interface DecryptedWellbeingLog {
   id: string;
@@ -38,8 +28,8 @@ export interface UpsertWellbeingLogInput {
   adaptiveQuestion?: string;
   adaptiveScore?: number;
   reflectionNote?: string;
-  lateNightStudyStreak?: number;
-  skippedSessionsCount?: number;
+  logDate?: string;
+  timezoneOffsetMinutes?: number;
 }
 
 export type WellbeingReport = WellbeingReportRow;

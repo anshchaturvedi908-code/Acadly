@@ -85,20 +85,26 @@ export function useUpdateProfile(userId: string) {
       const previousPublic = client.getQueryData<PublicProfile | null>(publicKey);
 
       const nowIso = new Date().toISOString();
+      const trimmedName = input.display_name.trim();
+      const nextAvatar =
+        input.avatar_url !== undefined
+          ? input.avatar_url
+          : (previousMe?.avatar_url ?? null);
+
       client.setQueryData<ProfileRow>(meKey, {
         id: userId,
-        display_name: input.display_name,
+        display_name: trimmedName,
         study_niche: input.study_niche,
-        avatar_url: input.avatar_url ?? previousMe?.avatar_url ?? null,
+        avatar_url: nextAvatar,
         created_at: previousMe?.created_at ?? nowIso,
         updated_at: nowIso,
       });
 
       client.setQueryData<PublicProfile>(publicKey, {
         id: userId,
-        display_name: input.display_name,
+        display_name: trimmedName,
         study_niche: input.study_niche,
-        avatar_url: input.avatar_url ?? previousPublic?.avatar_url ?? null,
+        avatar_url: nextAvatar,
       });
 
       return { previousMe, previousPublic };

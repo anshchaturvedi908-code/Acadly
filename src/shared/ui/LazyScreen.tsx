@@ -1,12 +1,16 @@
 import React, { Suspense } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
-import { colors } from './theme';
+import { type ThemeColors } from './theme';
+import { useTheme, useThemeStyles } from './ThemeContext';
 
 function LazyFallback() {
+  const { colors } = useTheme();
+  const styles = useThemeStyles(createStyles);
+
   return (
     <View style={styles.fallback}>
-      <ActivityIndicator size="large" color={colors.primary} />
+      <ActivityIndicator size="large" color={colors.primaryText} />
     </View>
   );
 }
@@ -26,11 +30,12 @@ export function withLazyScreen<P extends object>(
   };
 }
 
-const styles = StyleSheet.create({
-  fallback: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.background,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    fallback: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.background,
+    },
+  });

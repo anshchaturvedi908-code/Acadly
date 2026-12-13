@@ -1,4 +1,10 @@
-import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
+import {
+  corsHeaders,
+  isUuid,
+  jsonResponse,
+  parseJsonBody,
+  stripMarkdownCodeFence,
+} from '../_shared/cors.ts';
 import { getAiEnv } from '../_shared/env.ts';
 import { enforceRateLimit } from '../_shared/rateLimit.ts';
 import { sanitizeForLlmPrompt, sanitizePlainText } from '../_shared/sanitize.ts';
@@ -19,15 +25,17 @@ interface QuizQuestionRecord {
   explanation: string;
 }
 
+type UserAnswerMap = Record<
+  string,
+  { selectedOptionIndex?: number; textAnswer?: string }
+>;
+
 type QuizPayload =
   | { action: 'generate'; sessionId: string }
   | {
       action: 'submit';
       sessionId: string;
-      answers: Record<
-        string,
-        { selectedOptionIndex?: number; textAnswer?: string }
-      >;
+      answers: UserAnswerMap;
     };
 
 const QUIZ_JSON_SCHEMA = {
@@ -62,7 +70,9 @@ const QUIZ_JSON_SCHEMA = {
             type: 'array',
             items: { type: 'string' },
           },
-          correctOptionIndex: { type: ['integer', 'null'] },
+          correctOptionIndex: {
+            anyOf: [{ type: 'integer' }, { type: 'null' }],
+          },
           modelAnswer: { type: 'string' },
           keyConcepts: {
             type: 'array',
@@ -76,7 +86,11 @@ const QUIZ_JSON_SCHEMA = {
 };
 
 function sanitizeQuestions(raw: unknown): QuizQuestionRecord[] {
-  if (!raw || typeof raw !== 'object' || !Array.isArray((raw as { questions?: unknown }).questions)) {
+  if (
+    !raw ||
+    typeof raw !== 'object' ||
+    !Array.isArray((raw as { questions?: unknown }).questions)
+  ) {
     throw new Error('AI response missing questions array');
   }
 
@@ -88,10 +102,13 @@ function sanitizeQuestions(raw: unknown): QuizQuestionRecord[] {
   return items.map((item, idx) => {
     const q = item as Record<string, unknown>;
     const type = q.type === 'short_answer' ? 'short_answer' : 'mcq';
-    const prompt = String(q.prompt ?? '').trim();
-    const topicTag = String(q.topicTag ?? 'Core Concepts').trim().slice(0, 60);
-    const modelAnswer = String(q.modelAnswer ?? '').trim();
-    const explanation = String(q.explanation ?? '').trim();
+    const prompt = sanitizePlainText(String(q.prompt ?? ''), 600);
+    const topicTag = sanitizePlainText(
+      String(q.topicTag ?? 'Core Concepts'),
+      60,
+    );
+    const modelAnswer = sanitizePlainText(String(q.modelAnswer ?? ''), 500);
+    const explanation = sanitizePlainText(String(q.explanation ?? ''), 600);
 
     if (!prompt || !modelAnswer || !explanation) {
       throw new Error(`Incomplete question fields at index ${idx}`);
@@ -99,12 +116,20 @@ function sanitizeQuestions(raw: unknown): QuizQuestionRecord[] {
 
     if (type === 'mcq') {
       const options = Array.isArray(q.options)
-        ? q.options.map((o) => String(o).trim()).filter(Boolean)
+        ? q.options.map((o) => sanitizePlainText(String(o), 240)).filter(Boolean)
         : [];
       const correctIdx =
-        typeof q.correctOptionIndex === 'number' ? q.correctOptionIndex : 0;
+        typeof q.correctOptionIndex === 'number' &&
+        Number.isInteger(q.correctOptionIndex)
+          ? q.correctOptionIndex
+          : 0;
 
-      if (options.length !== 4 || correctIdx < 0 || correctIdx > 3) {
+      if (
+        options.length !== 4 ||
+        new Set(options.map((o) => o.toLowerCase())).size < 4 ||
+        correctIdx < 0 ||
+        correctIdx > 3
+      ) {
         throw new Error(`Invalid MCQ options at index ${idx}`);
       }
 
@@ -112,7 +137,7 @@ function sanitizeQuestions(raw: unknown): QuizQuestionRecord[] {
         id: `q${idx + 1}`,
         type: 'mcq',
         prompt,
-        topicTag,
+        topicTag: topicTag || 'Core Concepts',
         options,
         correctOptionIndex: correctIdx,
         modelAnswer: options[correctIdx],
@@ -122,14 +147,16 @@ function sanitizeQuestions(raw: unknown): QuizQuestionRecord[] {
     }
 
     const keyConcepts = Array.isArray(q.keyConcepts)
-      ? q.keyConcepts.map((k) => String(k).trim().toLowerCase()).filter(Boolean)
+      ? q.keyConcepts
+          .map((k) => sanitizePlainText(String(k), 60).toLowerCase())
+          .filter(Boolean)
       : [];
 
     return {
       id: `q${idx + 1}`,
       type: 'short_answer',
       prompt,
-      topicTag,
+      topicTag: topicTag || 'Core Concepts',
       options: [],
       correctOptionIndex: null,
       modelAnswer,
@@ -189,6 +216,61 @@ function gradeShortAnswer(
   return matched >= Math.max(1, Math.ceil(concepts.length * 0.4));
 }
 
+function evaluateQuizAnswers(
+  questions: QuizQuestionRecord[],
+  answers: UserAnswerMap,
+) {
+  let score = 0;
+  const weakAreaSet = new Set<string>();
+
+  const results = questions.map((question) => {
+    const userEntry = answers[question.id] ?? {};
+    let isCorrect = false;
+    let userAnswerLabel = '';
+
+    if (question.type === 'mcq') {
+      const selectedIdx = userEntry.selectedOptionIndex;
+      isCorrect =
+        typeof selectedIdx === 'number' &&
+        Number.isInteger(selectedIdx) &&
+        selectedIdx === question.correctOptionIndex;
+      userAnswerLabel =
+        typeof selectedIdx === 'number' && question.options[selectedIdx]
+          ? question.options[selectedIdx]
+          : 'Unanswered';
+    } else {
+      const textAnswer = sanitizePlainText(
+        String(userEntry.textAnswer ?? ''),
+        1000,
+      );
+      isCorrect = gradeShortAnswer(textAnswer, question);
+      userAnswerLabel = textAnswer || 'Unanswered';
+    }
+
+    if (isCorrect) {
+      score += 1;
+    } else {
+      weakAreaSet.add(question.topicTag);
+    }
+
+    return {
+      questionId: question.id,
+      prompt: question.prompt,
+      topicTag: question.topicTag,
+      isCorrect,
+      userAnswer: userAnswerLabel,
+      correctAnswer: question.modelAnswer,
+      explanation: question.explanation,
+    };
+  });
+
+  return {
+    score,
+    weakAreas: Array.from(weakAreaSet),
+    results,
+  };
+}
+
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -214,12 +296,45 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return jsonResponse({ error: 'Unauthorized' }, 401);
     }
 
-    const body = (await req.json()) as QuizPayload;
-    if (!body.sessionId) {
-      return jsonResponse({ error: 'sessionId is required' }, 400);
+    const parsedBody = await parseJsonBody<QuizPayload>(req);
+    if ('errorResponse' in parsedBody) {
+      return parsedBody.errorResponse;
     }
+    const body = parsedBody.data;
+    if (!isUuid(body.sessionId)) {
+      return jsonResponse({ error: 'Valid sessionId is required' }, 400);
+    }
+    const sessionId = body.sessionId.trim();
 
     if (body.action === 'generate') {
+      // Return existing quiz idempotently BEFORE burning quiz-generation quota
+      const { data: existingQuiz } = await userClient
+        .from('study_ai_quizzes')
+        .select('id, questions, user_answers, score, weak_areas, submitted_at')
+        .eq('session_id', sessionId)
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+      if (existingQuiz) {
+        const storedQuestions = existingQuiz.questions as QuizQuestionRecord[];
+        const isSubmitted = Boolean(existingQuiz.submitted_at);
+        const review = isSubmitted
+          ? evaluateQuizAnswers(
+              storedQuestions,
+              (existingQuiz.user_answers as UserAnswerMap | null) ?? {},
+            )
+          : null;
+
+        return jsonResponse({
+          quizId: existingQuiz.id,
+          questions: toClientQuestions(storedQuestions),
+          submitted: isSubmitted,
+          score: existingQuiz.score,
+          weakAreas: existingQuiz.weak_areas ?? [],
+          results: review?.results,
+        });
+      }
+
       const rateLimitRes = await enforceRateLimit(
         user.id,
         'study-ai-quiz-generate',
@@ -230,28 +345,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return rateLimitRes;
       }
 
-      // Return existing quiz idempotently if already generated
-      const { data: existingQuiz } = await userClient
-        .from('study_ai_quizzes')
-        .select('id, questions, score, weak_areas, submitted_at')
-        .eq('session_id', body.sessionId)
-        .maybeSingle();
-
-      if (existingQuiz) {
-        const storedQuestions = existingQuiz.questions as QuizQuestionRecord[];
-        return jsonResponse({
-          quizId: existingQuiz.id,
-          questions: toClientQuestions(storedQuestions),
-          submitted: Boolean(existingQuiz.submitted_at),
-          score: existingQuiz.score,
-          weakAreas: existingQuiz.weak_areas ?? [],
-        });
-      }
-
       const { data: session, error: sessionError } = await userClient
         .from('study_ai_sessions')
         .select('id, title, study_niche, subject_topic, study_context')
-        .eq('id', body.sessionId)
+        .eq('id', sessionId)
+        .eq('user_id', user.id)
         .maybeSingle();
 
       if (sessionError || !session) {
@@ -300,6 +398,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
             },
           ],
         }),
+        signal: AbortSignal.timeout(30000),
       });
 
       if (!aiResponse.ok) {
@@ -314,8 +413,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return jsonResponse({ error: 'Empty AI quiz response' }, 502);
       }
 
-      const parsedJson = JSON.parse(rawContent) as unknown;
-      const questions = sanitizeQuestions(parsedJson);
+      let questions: QuizQuestionRecord[];
+      try {
+        const parsedJson = JSON.parse(stripMarkdownCodeFence(rawContent)) as unknown;
+        questions = sanitizeQuestions(parsedJson);
+      } catch {
+        return jsonResponse({ error: 'AI returned malformed quiz data' }, 502);
+      }
 
       const adminClient = createAdminSupabaseClient();
       const { data: createdQuiz, error: quizInsertError } = await adminClient
@@ -325,21 +429,47 @@ Deno.serve(async (req: Request): Promise<Response> => {
           user_id: user.id,
           questions,
         })
-        .select('id')
+        .select('id, questions')
         .single();
 
       if (quizInsertError || !createdQuiz) {
+        if (quizInsertError?.code === '23505') {
+          const { data: raceQuiz } = await userClient
+            .from('study_ai_quizzes')
+            .select('id, questions, score, weak_areas, submitted_at')
+            .eq('session_id', session.id)
+            .maybeSingle();
+          if (raceQuiz) {
+            return jsonResponse({
+              quizId: raceQuiz.id,
+              questions: toClientQuestions(
+                raceQuiz.questions as QuizQuestionRecord[],
+              ),
+              submitted: Boolean(raceQuiz.submitted_at),
+              score: raceQuiz.score,
+              weakAreas: raceQuiz.weak_areas ?? [],
+            });
+          }
+        }
         return jsonResponse({ error: 'Failed to store generated quiz' }, 500);
       }
 
       // Mark quiz ready and purge temporary raw study_context
-      await userClient
+      const { error: sessionUpdateErr } = await userClient
         .from('study_ai_sessions')
         .update({
           status: 'quiz_ready',
           study_context: null,
         })
-        .eq('id', session.id);
+        .eq('id', session.id)
+        .eq('user_id', user.id);
+
+      if (sessionUpdateErr) {
+        console.error(
+          '[study-ai-quiz] session update error:',
+          sessionUpdateErr.message,
+        );
+      }
 
       return jsonResponse({
         quizId: createdQuiz.id,
@@ -362,7 +492,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const { data: quiz, error: quizError } = await userClient
         .from('study_ai_quizzes')
         .select('id, user_id, questions, submitted_at')
-        .eq('session_id', body.sessionId)
+        .eq('session_id', sessionId)
         .eq('user_id', user.id)
         .maybeSingle();
 
@@ -370,66 +500,64 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return jsonResponse({ error: 'Quiz not found for session' }, 404);
       }
 
+      if (quiz.submitted_at) {
+        return jsonResponse(
+          { error: 'This quiz has already been submitted and graded' },
+          409,
+        );
+      }
+
       const questions = quiz.questions as QuizQuestionRecord[];
-      const answers = body.answers ?? {};
-      let score = 0;
-      const weakAreaSet = new Set<string>();
-
-      const results = questions.map((question) => {
-        const userEntry = answers[question.id] ?? {};
-        let isCorrect = false;
-        let userAnswerLabel = '';
-
-        if (question.type === 'mcq') {
-          const selectedIdx = userEntry.selectedOptionIndex;
-          isCorrect =
-            typeof selectedIdx === 'number' &&
-            selectedIdx === question.correctOptionIndex;
-          userAnswerLabel =
-            typeof selectedIdx === 'number' && question.options[selectedIdx]
-              ? question.options[selectedIdx]
-              : 'Unanswered';
-        } else {
-          const textAnswer = sanitizePlainText(
-            String(userEntry.textAnswer ?? ''),
-            1000,
-          );
-          isCorrect = gradeShortAnswer(textAnswer, question);
-          userAnswerLabel = textAnswer || 'Unanswered';
+      const rawAnswers =
+        body.answers && typeof body.answers === 'object' ? body.answers : {};
+      const cleanAnswers: UserAnswerMap = {};
+      for (const question of questions) {
+        const entry = rawAnswers[question.id];
+        if (!entry || typeof entry !== 'object') {
+          continue;
         }
-
-        if (isCorrect) {
-          score += 1;
-        } else {
-          weakAreaSet.add(question.topicTag);
+        if (
+          question.type === 'mcq' &&
+          typeof entry.selectedOptionIndex === 'number' &&
+          Number.isInteger(entry.selectedOptionIndex) &&
+          entry.selectedOptionIndex >= 0 &&
+          entry.selectedOptionIndex <= 3
+        ) {
+          cleanAnswers[question.id] = {
+            selectedOptionIndex: entry.selectedOptionIndex,
+          };
+        } else if (
+          question.type === 'short_answer' &&
+          typeof entry.textAnswer === 'string'
+        ) {
+          cleanAnswers[question.id] = {
+            textAnswer: sanitizePlainText(entry.textAnswer, 1000),
+          };
         }
+      }
 
-        return {
-          questionId: question.id,
-          prompt: question.prompt,
-          topicTag: question.topicTag,
-          isCorrect,
-          userAnswer: userAnswerLabel,
-          correctAnswer: question.modelAnswer,
-          explanation: question.explanation,
-        };
-      });
+      const { score, weakAreas, results } = evaluateQuizAnswers(
+        questions,
+        cleanAnswers,
+      );
 
-      const weakAreas = Array.from(weakAreaSet);
       const completedAt = new Date().toISOString();
       const adminClient = createAdminSupabaseClient();
 
-      await Promise.all([
+      const [quizUpdateRes, sessionUpdateRes] = await Promise.all([
         adminClient
           .from('study_ai_quizzes')
           .update({
-            user_answers: answers,
+            user_answers: cleanAnswers,
             score,
             weak_areas: weakAreas,
             submitted_at: completedAt,
           })
           .eq('id', quiz.id)
-          .eq('user_id', user.id),
+          .eq('user_id', user.id)
+          .is('submitted_at', null)
+          .select('id')
+          .maybeSingle(),
         userClient
           .from('study_ai_sessions')
           .update({
@@ -438,8 +566,19 @@ Deno.serve(async (req: Request): Promise<Response> => {
             weak_areas: weakAreas,
             completed_at: completedAt,
           })
-          .eq('id', body.sessionId),
+          .eq('id', sessionId)
+          .eq('user_id', user.id),
       ]);
+
+      if (quizUpdateRes.error || sessionUpdateRes.error) {
+        return jsonResponse({ error: 'Unable to save quiz results' }, 500);
+      }
+      if (!quizUpdateRes.data) {
+        return jsonResponse(
+          { error: 'This quiz has already been submitted and graded' },
+          409,
+        );
+      }
 
       return jsonResponse({
         score,

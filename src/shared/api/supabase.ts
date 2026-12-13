@@ -22,33 +22,38 @@ export const supabase = createClient<Database>(
   },
 );
 
-let isAutoRefreshRegistered = false;
+let activeRefreshRegistrations = 0;
+let sharedSubscription: ReturnType<typeof AppState.addEventListener> | null = null;
 
 /**
  * Suspends background token refresh timers when the app is backgrounded
  * and resumes them when foregrounded to save battery and prevent stale sessions.
  */
 export function registerSupabaseAppStateRefresh(): () => void {
-  if (isAutoRefreshRegistered) {
-    return () => {};
-  }
-  isAutoRefreshRegistered = true;
+  activeRefreshRegistrations += 1;
 
-  const handleStateChange = (state: AppStateStatus) => {
-    if (state === 'active') {
+  if (!sharedSubscription) {
+    const handleStateChange = (state: AppStateStatus) => {
+      if (state === 'active') {
+        void supabase.auth.startAutoRefresh();
+      } else {
+        void supabase.auth.stopAutoRefresh();
+      }
+    };
+
+    if (AppState.currentState === 'active') {
       void supabase.auth.startAutoRefresh();
-    } else {
+    }
+
+    sharedSubscription = AppState.addEventListener('change', handleStateChange);
+  }
+
+  return () => {
+    activeRefreshRegistrations = Math.max(0, activeRefreshRegistrations - 1);
+    if (activeRefreshRegistrations === 0 && sharedSubscription) {
+      sharedSubscription.remove();
+      sharedSubscription = null;
       void supabase.auth.stopAutoRefresh();
     }
-  };
-
-  if (AppState.currentState === 'active') {
-    void supabase.auth.startAutoRefresh();
-  }
-
-  const subscription = AppState.addEventListener('change', handleStateChange);
-  return () => {
-    isAutoRefreshRegistered = false;
-    subscription.remove();
   };
 }

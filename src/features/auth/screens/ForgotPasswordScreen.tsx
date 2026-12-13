@@ -2,14 +2,16 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { useIsOffline } from '@shared/api';
 import { forgotPasswordSchema, redactErrorForUser } from '@shared/security';
 import {
   Button,
-  colors,
   Input,
   Screen,
   spacing,
   StatusBanner,
+  type ThemeColors,
+  useThemeStyles,
 } from '@shared/ui';
 
 import { requestPasswordReset } from '../api/authApi';
@@ -18,6 +20,8 @@ import type { AuthStackParamList } from '../../../navigation/types';
 type Props = NativeStackScreenProps<AuthStackParamList, 'ForgotPassword'>;
 
 export function ForgotPasswordScreen({ navigation }: Props) {
+  const styles = useThemeStyles(createStyles);
+  const isOffline = useIsOffline();
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState<string | null>(null);
   const [banner, setBanner] = useState<{
@@ -27,6 +31,10 @@ export function ForgotPasswordScreen({ navigation }: Props) {
   const [submitting, setSubmitting] = useState(false);
 
   const handleReset = async () => {
+    if (submitting || isOffline) {
+      return;
+    }
+
     setBanner(null);
     const parsed = forgotPasswordSchema.safeParse({ email });
 
@@ -57,7 +65,9 @@ export function ForgotPasswordScreen({ navigation }: Props) {
   return (
     <Screen>
       <View style={styles.header}>
-        <Text style={styles.title}>Reset your password</Text>
+        <Text style={styles.title} accessibilityRole="header">
+          Reset your password
+        </Text>
         <Text style={styles.subtitle}>
           Enter your account email and we will send a secure deep-link to set a
           new password.
@@ -76,13 +86,16 @@ export function ForgotPasswordScreen({ navigation }: Props) {
         autoComplete="email"
         keyboardType="email-address"
         textContentType="emailAddress"
+        returnKeyType="send"
+        onSubmitEditing={() => void handleReset()}
         placeholder="you@example.com"
         error={emailError}
       />
 
       <Button
-        label="Send Reset Link"
+        label={isOffline ? 'Offline — Reconnect to Send Link' : 'Send Reset Link'}
         loading={submitting}
+        disabled={isOffline}
         onPress={() => void handleReset()}
       />
 
@@ -97,23 +110,24 @@ export function ForgotPasswordScreen({ navigation }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  header: {
-    marginTop: spacing.lg,
-    marginBottom: spacing.xl,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: colors.text,
-    marginBottom: spacing.xs,
-  },
-  subtitle: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.textSecondary,
-  },
-  backButton: {
-    marginTop: spacing.md,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    header: {
+      marginTop: spacing.lg,
+      marginBottom: spacing.xl,
+    },
+    title: {
+      fontSize: 26,
+      fontWeight: '700',
+      color: colors.text,
+      marginBottom: spacing.xs,
+    },
+    subtitle: {
+      fontSize: 14,
+      lineHeight: 20,
+      color: colors.textSecondary,
+    },
+    backButton: {
+      marginTop: spacing.md,
+    },
+  });

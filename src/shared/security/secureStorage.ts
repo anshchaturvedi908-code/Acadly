@@ -16,12 +16,39 @@ const SECURE_STORE_OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
 };
 
+const keyQueues = new Map<string, Promise<unknown>>();
+
+function serializeKeyOp<T>(key: string, task: () => Promise<T>): Promise<T> {
+  const prev = keyQueues.get(key) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(task);
+  const cleanup = next.finally(() => {
+    if (keyQueues.get(key) === cleanup) {
+      keyQueues.delete(key);
+    }
+  });
+  keyQueues.set(key, cleanup);
+  return next;
+}
+
+async function readChunkCount(key: string): Promise<number> {
+  const rawCount = await SecureStore.getItemAsync(
+    getCountKey(key),
+    SECURE_STORE_OPTIONS,
+  );
+  if (!rawCount) {
+    return 0;
+  }
+  const parsed = Number.parseInt(rawCount, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
 /**
- * Chunked SecureStore adapter for Supabase Auth sessions.
+ * Mutex-serialized, atomic chunked SecureStore adapter for Supabase Auth sessions.
  *
  * iOS Keychain and Android EncryptedSharedPreferences enforce a ~2048-byte
- * limit per entry, which OAuth JWT payloads frequently exceed. Splitting large
- * values into deterministic chunks keeps all session tokens encrypted at rest.
+ * limit per entry, which OAuth JWT payloads frequently exceed. New chunks are
+ * written and committed before any stale excess chunks are cleaned up so a
+ * write failure or concurrent token refresh never erases an active session.
  */
 export const secureStorage = {
   async getItem(key: string): Promise<string | null> {
@@ -32,31 +59,24 @@ export const secureStorage = {
       return null;
     }
 
-    const rawCount = await SecureStore.getItemAsync(
-      getCountKey(key),
-      SECURE_STORE_OPTIONS,
-    );
+    return serializeKeyOp(key, async () => {
+      const chunkCount = await readChunkCount(key);
+      if (chunkCount <= 0) {
+        return SecureStore.getItemAsync(key, SECURE_STORE_OPTIONS);
+      }
 
-    if (!rawCount) {
-      return SecureStore.getItemAsync(key, SECURE_STORE_OPTIONS);
-    }
+      const chunks = await Promise.all(
+        Array.from({ length: chunkCount }, (_, index) =>
+          SecureStore.getItemAsync(getChunkKey(key, index), SECURE_STORE_OPTIONS),
+        ),
+      );
 
-    const chunkCount = Number.parseInt(rawCount, 10);
-    if (!Number.isFinite(chunkCount) || chunkCount <= 0) {
-      return null;
-    }
+      if (chunks.some((chunk) => chunk === null)) {
+        return null;
+      }
 
-    const chunks = await Promise.all(
-      Array.from({ length: chunkCount }, (_, index) =>
-        SecureStore.getItemAsync(getChunkKey(key, index), SECURE_STORE_OPTIONS),
-      ),
-    );
-
-    if (chunks.some((chunk) => chunk === null)) {
-      return null;
-    }
-
-    return chunks.join('');
+      return chunks.join('');
+    });
   },
 
   async setItem(key: string, value: string): Promise<void> {
@@ -67,32 +87,66 @@ export const secureStorage = {
       return;
     }
 
-    await this.removeItem(key);
+    return serializeKeyOp(key, async () => {
+      const prevChunkCount = await readChunkCount(key);
 
-    if (value.length <= CHUNK_SIZE) {
-      await SecureStore.setItemAsync(key, value, SECURE_STORE_OPTIONS);
-      return;
-    }
+      if (value.length <= CHUNK_SIZE) {
+        // Write primary key before cleaning up any prior multi-chunk storage
+        await SecureStore.setItemAsync(key, value, SECURE_STORE_OPTIONS);
+        if (prevChunkCount > 0) {
+          await SecureStore.deleteItemAsync(
+            getCountKey(key),
+            SECURE_STORE_OPTIONS,
+          );
+          await Promise.all(
+            Array.from({ length: prevChunkCount }, (_, index) =>
+              SecureStore.deleteItemAsync(
+                getChunkKey(key, index),
+                SECURE_STORE_OPTIONS,
+              ),
+            ),
+          );
+        }
+        return;
+      }
 
-    const chunks: string[] = [];
-    for (let offset = 0; offset < value.length; offset += CHUNK_SIZE) {
-      chunks.push(value.slice(offset, offset + CHUNK_SIZE));
-    }
+      const chunks: string[] = [];
+      for (let offset = 0; offset < value.length; offset += CHUNK_SIZE) {
+        chunks.push(value.slice(offset, offset + CHUNK_SIZE));
+      }
 
-    await Promise.all(
-      chunks.map((chunk, index) =>
-        SecureStore.setItemAsync(
-          getChunkKey(key, index),
-          chunk,
-          SECURE_STORE_OPTIONS,
+      await Promise.all(
+        chunks.map((chunk, index) =>
+          SecureStore.setItemAsync(
+            getChunkKey(key, index),
+            chunk,
+            SECURE_STORE_OPTIONS,
+          ),
         ),
-      ),
-    );
-    await SecureStore.setItemAsync(
-      getCountKey(key),
-      String(chunks.length),
-      SECURE_STORE_OPTIONS,
-    );
+      );
+      await SecureStore.setItemAsync(
+        getCountKey(key),
+        String(chunks.length),
+        SECURE_STORE_OPTIONS,
+      );
+
+      // Clean up legacy single-key entry and any shrinking excess tail chunks
+      await SecureStore.deleteItemAsync(key, SECURE_STORE_OPTIONS).catch(
+        () => undefined,
+      );
+      if (prevChunkCount > chunks.length) {
+        await Promise.all(
+          Array.from(
+            { length: prevChunkCount - chunks.length },
+            (_, offset) =>
+              SecureStore.deleteItemAsync(
+                getChunkKey(key, chunks.length + offset),
+                SECURE_STORE_OPTIONS,
+              ),
+          ),
+        );
+      }
+    });
   },
 
   async removeItem(key: string): Promise<void> {
@@ -103,16 +157,11 @@ export const secureStorage = {
       return;
     }
 
-    const rawCount = await SecureStore.getItemAsync(
-      getCountKey(key),
-      SECURE_STORE_OPTIONS,
-    );
+    return serializeKeyOp(key, async () => {
+      const chunkCount = await readChunkCount(key);
+      await SecureStore.deleteItemAsync(key, SECURE_STORE_OPTIONS);
 
-    await SecureStore.deleteItemAsync(key, SECURE_STORE_OPTIONS);
-
-    if (rawCount) {
-      const chunkCount = Number.parseInt(rawCount, 10);
-      if (Number.isFinite(chunkCount) && chunkCount > 0) {
+      if (chunkCount > 0) {
         await Promise.all(
           Array.from({ length: chunkCount }, (_, index) =>
             SecureStore.deleteItemAsync(
@@ -121,8 +170,11 @@ export const secureStorage = {
             ),
           ),
         );
+        await SecureStore.deleteItemAsync(
+          getCountKey(key),
+          SECURE_STORE_OPTIONS,
+        );
       }
-      await SecureStore.deleteItemAsync(getCountKey(key), SECURE_STORE_OPTIONS);
-    }
+    });
   },
 };

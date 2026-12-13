@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@shared/api';
 
 import {
+  abandonStudySession,
   createStudySessionWithMaterial,
   fetchFocusPreferences,
   fetchStudySessionById,
@@ -13,6 +14,7 @@ import {
 } from '../api/studyAiApi';
 import type {
   FocusPreferences,
+  GeneratedQuizResponse,
   QuizQuestionAnswerInput,
   StartStudySessionInput,
 } from '../types';
@@ -49,6 +51,23 @@ export function useStartStudySession(userId: string | null) {
   });
 }
 
+export function useAbandonStudySession(userId: string | null) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionId: string) => abandonStudySession(sessionId, userId!),
+    onSuccess: (_data, sessionId) => {
+      if (userId) {
+        void client.invalidateQueries({
+          queryKey: queryKeys.studyAI.sessions(userId),
+        });
+      }
+      void client.invalidateQueries({
+        queryKey: queryKeys.studyAI.session(sessionId),
+      });
+    },
+  });
+}
+
 export function usePostSessionQuiz(sessionId: string) {
   return useQuery({
     queryKey: queryKeys.studyAI.quiz(sessionId),
@@ -66,7 +85,20 @@ export function useSubmitPostSessionQuiz(
   return useMutation({
     mutationFn: (answers: Record<string, QuizQuestionAnswerInput>) =>
       submitPostSessionQuiz(sessionId, answers),
-    onSuccess: () => {
+    onSuccess: (graded) => {
+      client.setQueryData<GeneratedQuizResponse>(
+        queryKeys.studyAI.quiz(sessionId),
+        (prev) =>
+          prev
+            ? {
+                ...prev,
+                submitted: true,
+                score: graded.score,
+                weakAreas: graded.weakAreas,
+                results: graded.results,
+              }
+            : prev,
+      );
       if (userId) {
         void client.invalidateQueries({
           queryKey: queryKeys.studyAI.sessions(userId),
@@ -108,7 +140,9 @@ export function useUpdateFocusPreferences(userId: string | null) {
 
       client.setQueryData<FocusPreferences>(key, {
         user_id: userId,
-        whitelisted_apps: Array.from(new Set([...whitelistedApps, 'emergency'])),
+        whitelisted_apps: Array.from(
+          new Set([...whitelistedApps, 'emergency']),
+        ),
         strict_mode_enabled: strictModeEnabled,
         updated_at: new Date().toISOString(),
       });

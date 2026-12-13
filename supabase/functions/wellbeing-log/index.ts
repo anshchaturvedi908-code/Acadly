@@ -1,4 +1,8 @@
-import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
+import {
+  corsHeaders,
+  jsonResponse,
+  parseJsonBody,
+} from '../_shared/cors.ts';
 import { enforceRateLimit } from '../_shared/rateLimit.ts';
 import { sanitizePlainText } from '../_shared/sanitize.ts';
 import {
@@ -15,6 +19,7 @@ type WellbeingLogPayload =
   | {
       action: 'upsert';
       logDate?: string;
+      timezoneOffsetMinutes?: number;
       moodScore: number;
       sleepHours: number;
       stressLevel: number;
@@ -22,16 +27,37 @@ type WellbeingLogPayload =
       adaptiveQuestion?: string;
       adaptiveScore?: number;
       reflectionNote?: string;
-      lateNightStudyStreak?: number;
-      skippedSessionsCount?: number;
     }
   | {
       action: 'list';
       days?: number;
+      timezoneOffsetMinutes?: number;
     };
 
 function isValidScore(val: unknown): val is number {
   return typeof val === 'number' && Number.isInteger(val) && val >= 1 && val <= 5;
+}
+
+function clampTimezoneOffset(raw: unknown): number {
+  const offset = typeof raw === 'number' && Number.isInteger(raw) ? raw : 0;
+  return Math.min(Math.max(offset, -720), 840);
+}
+
+function toLocalDateString(epochMs: number, offsetMinutes: number): string {
+  return new Date(epochMs + offsetMinutes * 60_000).toISOString().slice(0, 10);
+}
+
+function isRealCalendarDate(isoDate: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
+    return false;
+  }
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
@@ -69,13 +95,26 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return rateLimitRes;
     }
 
-    const body = (await req.json()) as WellbeingLogPayload;
+    const parsedBody = await parseJsonBody<WellbeingLogPayload>(req);
+    if ('errorResponse' in parsedBody) {
+      return parsedBody.errorResponse;
+    }
+    const body = parsedBody.data;
+    const offsetMinutes = clampTimezoneOffset(body.timezoneOffsetMinutes);
 
     if (body.action === 'list') {
-      const days = Math.min(Math.max(Number(body.days ?? 14), 1), 30);
-      const sinceDate = new Date(Date.now() - (days - 1) * 86_400_000)
-        .toISOString()
-        .slice(0, 10);
+      const requestedDays =
+        body.days === undefined ? 14 : Number(body.days);
+      if (!Number.isInteger(requestedDays) || requestedDays < 1 || requestedDays > 30) {
+        return jsonResponse({ error: 'days must be an integer between 1 and 30' }, 400);
+      }
+
+      const nowMs = Date.now();
+      const localToday = toLocalDateString(nowMs, offsetMinutes);
+      const sinceDate = toLocalDateString(
+        nowMs - (requestedDays - 1) * 86_400_000,
+        offsetMinutes,
+      );
 
       const { data: rows, error } = await userClient
         .from('wellbeing_logs')
@@ -84,6 +123,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         )
         .eq('user_id', user.id)
         .gte('log_date', sinceDate)
+        .lte('log_date', localToday)
         .order('log_date', { ascending: false });
 
       if (error) {
@@ -120,6 +160,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         !isValidScore(body.stressLevel) ||
         !isValidScore(body.energyLevel) ||
         typeof body.sleepHours !== 'number' ||
+        !Number.isFinite(body.sleepHours) ||
         body.sleepHours < 0 ||
         body.sleepHours > 24
       ) {
@@ -134,10 +175,31 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return jsonResponse({ error: 'Invalid adaptive response score' }, 400);
       }
 
-      // Compute passive metrics from the user's last 7 days of Study AI sessions
-      const sevenDaysAgoIso = new Date(
-        Date.now() - 7 * 86_400_000,
-      ).toISOString();
+      const nowMs = Date.now();
+      const localToday = toLocalDateString(nowMs, offsetMinutes);
+      const localYesterday = toLocalDateString(nowMs - 86_400_000, offsetMinutes);
+
+      let logDate = localToday;
+      if (body.logDate !== undefined) {
+        if (
+          typeof body.logDate !== 'string' ||
+          !isRealCalendarDate(body.logDate)
+        ) {
+          return jsonResponse({ error: 'Invalid logDate format' }, 400);
+        }
+        // Only allow today or yesterday (clock-skew tolerance) so callers
+        // cannot forge 7 backdated days in seconds to bypass screening gates.
+        if (body.logDate !== localToday && body.logDate !== localYesterday) {
+          return jsonResponse(
+            { error: 'Check-ins can only be logged for today' },
+            400,
+          );
+        }
+        logDate = body.logDate;
+      }
+
+      // Compute passive metrics strictly server-side in caller's local timezone
+      const sevenDaysAgoIso = new Date(nowMs - 7 * 86_400_000).toISOString();
       const { data: recentSessions } = await userClient
         .from('study_ai_sessions')
         .select('started_at, ends_at, status')
@@ -146,12 +208,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
       let derivedLateNight = 0;
       let derivedSkipped = 0;
-      const nowMs = Date.now();
 
       for (const session of recentSessions ?? []) {
         if (session.started_at) {
-          const hour = new Date(session.started_at).getUTCHours();
-          if (hour >= 23 || hour < 5) {
+          const localHour = new Date(
+            new Date(session.started_at).getTime() + offsetMinutes * 60_000,
+          ).getUTCHours();
+          if (localHour >= 23 || localHour < 5) {
             derivedLateNight += 1;
           }
         }
@@ -165,22 +228,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
         }
       }
 
-      const lateNightStudyStreak = Math.max(
-        derivedLateNight,
-        Math.max(0, Number(body.lateNightStudyStreak ?? 0)),
-      );
-      const skippedSessionsCount = Math.max(
-        derivedSkipped,
-        Math.max(0, Number(body.skippedSessionsCount ?? 0)),
-      );
+      // Detect severe crisis expressions BEFORE HTML stripping to prevent evasion
+      const rawReflection =
+        typeof body.reflectionNote === 'string' ? body.reflectionNote : null;
+      const rawAdaptiveQuestion =
+        typeof body.adaptiveQuestion === 'string' ? body.adaptiveQuestion : null;
 
-      const reflectionNote = body.reflectionNote
-        ? sanitizePlainText(body.reflectionNote, 1000) || null
+      const reflectionNote = rawReflection
+        ? sanitizePlainText(rawReflection, 1000) || null
         : null;
-      const safeAdaptiveQuestion = body.adaptiveQuestion
-        ? sanitizePlainText(body.adaptiveQuestion, 240) || null
+      const safeAdaptiveQuestion = rawAdaptiveQuestion
+        ? sanitizePlainText(rawAdaptiveQuestion, 240) || null
         : null;
+
       const crisisKeywordFlagged =
+        detectCrisisKeywords(rawReflection) ||
         detectCrisisKeywords(reflectionNote) ||
         detectCrisisKeywords(safeAdaptiveQuestion);
 
@@ -188,11 +250,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
         reflectionNote,
         user.id,
       );
-
-      const logDate =
-        body.logDate && /^\d{4}-\d{2}-\d{2}$/.test(body.logDate)
-          ? body.logDate
-          : new Date().toISOString().slice(0, 10);
 
       const adminClient = createAdminSupabaseClient();
       const { data: saved, error: upsertError } = await adminClient
@@ -208,8 +265,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
             adaptive_question: safeAdaptiveQuestion,
             adaptive_score: body.adaptiveScore ?? null,
             encrypted_reflection: encryptedReflection,
-            late_night_study_streak: lateNightStudyStreak,
-            skipped_sessions_count: skippedSessionsCount,
+            late_night_study_streak: derivedLateNight,
+            skipped_sessions_count: derivedSkipped,
             crisis_keyword_flagged: crisisKeywordFlagged,
           },
           { onConflict: 'user_id,log_date' },

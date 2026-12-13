@@ -1,4 +1,9 @@
-import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
+import {
+  corsHeaders,
+  isUuid,
+  jsonResponse,
+  parseJsonBody,
+} from '../_shared/cors.ts';
 import { removeLiveKitParticipant } from '../_shared/livekit.ts';
 import { enforceRateLimit } from '../_shared/rateLimit.ts';
 import { broadcastRealtimeEvent } from '../_shared/realtime.ts';
@@ -50,17 +55,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return rateLimitRes;
     }
 
-    const body = (await req.json()) as VotePayload;
+    const parsedBody = await parseJsonBody<VotePayload>(req);
+    if ('errorResponse' in parsedBody) {
+      return parsedBody.errorResponse;
+    }
+    const body = parsedBody.data;
     const adminClient = createAdminSupabaseClient();
 
     if (body.action === 'initiate') {
-      const { roomId, targetUserId } = body;
-      if (!roomId || !targetUserId) {
+      if (!isUuid(body.roomId) || !isUuid(body.targetUserId)) {
         return jsonResponse(
-          { error: 'roomId and targetUserId are required' },
+          { error: 'Valid roomId and targetUserId are required' },
           400,
         );
       }
+      const roomId = body.roomId.trim();
+      const targetUserId = body.targetUserId.trim();
+
       if (targetUserId === user.id) {
         return jsonResponse(
           { error: 'You cannot start a removal vote against yourself' },
@@ -82,9 +93,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
         );
       }
 
-      if (memberIds.length < 2) {
+      // In a 2-person room, >50% requires 2 yes votes which is impossible because
+      // the target user cannot vote. Require >= 3 active members for majority polls.
+      if (memberIds.length < 3) {
         return jsonResponse(
-          { error: 'At least 2 active members are required to vote' },
+          {
+            error:
+              'At least 3 active members are required to hold a >50% majority vote',
+          },
           400,
         );
       }
@@ -108,7 +124,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         );
       }
 
-      // Prevent duplicate concurrent votes against the same target
+      // Prevent duplicate concurrent votes against the same target (backed by unique partial index)
       const nowIso = new Date().toISOString();
       const { data: existingOpenVote } = await adminClient
         .from('kick_votes')
@@ -139,18 +155,33 @@ Deno.serve(async (req: Request): Promise<Response> => {
           yes_count: 1,
           expires_at: expiresAt,
         })
-        .select('id, room_id, target_user_id, status, active_member_count, yes_count, expires_at')
+        .select(
+          'id, room_id, target_user_id, status, active_member_count, yes_count, expires_at',
+        )
         .single();
 
       if (insertError || !vote) {
+        if (insertError?.code === '23505') {
+          return jsonResponse(
+            { error: 'A removal vote is already active for this participant' },
+            409,
+          );
+        }
         return jsonResponse({ error: 'Unable to start vote' }, 500);
       }
 
-      await adminClient.from('kick_vote_ballots').insert({
-        vote_id: vote.id,
-        voter_user_id: user.id,
-        choice: 'yes',
-      });
+      const { error: ballotErr } = await adminClient
+        .from('kick_vote_ballots')
+        .insert({
+          vote_id: vote.id,
+          voter_user_id: user.id,
+          choice: 'yes',
+        });
+
+      if (ballotErr) {
+        await adminClient.from('kick_votes').delete().eq('id', vote.id);
+        return jsonResponse({ error: 'Unable to record initial ballot' }, 500);
+      }
 
       const { data: targetProfile } = await adminClient
         .from('profiles')
@@ -181,17 +212,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     if (body.action === 'cast') {
-      const { voteId, choice } = body;
-      if (!voteId || (choice !== 'yes' && choice !== 'no')) {
+      const { choice } = body;
+      if (!isUuid(body.voteId) || (choice !== 'yes' && choice !== 'no')) {
         return jsonResponse(
-          { error: 'voteId and valid choice are required' },
+          { error: 'Valid voteId and choice are required' },
           400,
         );
       }
+      const voteId = body.voteId.trim();
 
       const { data: vote } = await adminClient
         .from('kick_votes')
-        .select('id, room_id, target_user_id, status, active_member_count, expires_at')
+        .select(
+          'id, room_id, target_user_id, status, active_member_count, expires_at',
+        )
         .eq('id', voteId)
         .maybeSingle();
 
@@ -200,16 +234,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
 
       if (new Date(vote.expires_at).getTime() <= Date.now()) {
-        await adminClient
+        const { data: expiredRow } = await adminClient
           .from('kick_votes')
           .update({ status: 'expired', resolved_at: new Date().toISOString() })
           .eq('id', voteId)
-          .eq('status', 'open');
+          .eq('status', 'open')
+          .select('id')
+          .maybeSingle();
 
-        await broadcastRealtimeEvent(`room:${vote.room_id}`, 'kick_vote_expired', {
-          voteId: vote.id,
-          targetUserId: vote.target_user_id,
-        });
+        if (expiredRow) {
+          await broadcastRealtimeEvent(
+            `room:${vote.room_id}`,
+            'kick_vote_expired',
+            {
+              voteId: vote.id,
+              targetUserId: vote.target_user_id,
+            },
+          );
+        }
         return jsonResponse({ error: 'Vote has expired' }, 410);
       }
 
@@ -266,17 +308,33 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (yesCount * 2 > vote.active_member_count) {
         const resolvedAt = new Date().toISOString();
 
-        await adminClient
+        const { data: closedVote, error: voteUpdateError } = await adminClient
           .from('kick_votes')
           .update({
             yes_count: yesCount,
             status: 'passed',
             resolved_at: resolvedAt,
           })
-          .eq('id', voteId);
+          .eq('id', voteId)
+          .eq('status', 'open')
+          .select('id')
+          .maybeSingle();
 
-        // 1. Add to session `room_bans` so they cannot rejoin
-        await adminClient.from('room_bans').upsert(
+        if (voteUpdateError) {
+          return jsonResponse({ error: 'Unable to finalize vote result' }, 500);
+        }
+
+        if (!closedVote) {
+          return jsonResponse({
+            voteId: vote.id,
+            status: 'passed',
+            yesCount,
+            activeMemberCount: vote.active_member_count,
+          });
+        }
+
+        // 1. Add to session `room_bans` so victim cannot rejoin
+        const { error: banErr } = await adminClient.from('room_bans').upsert(
           {
             room_id: vote.room_id,
             banned_user_id: vote.target_user_id,
@@ -284,13 +342,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
           },
           { onConflict: 'room_id,banned_user_id' },
         );
+        if (banErr) {
+          return jsonResponse({ error: 'Unable to enforce session ban' }, 500);
+        }
 
-        // 2. Remove from active room membership
-        await adminClient
-          .from('study_room_members')
-          .delete()
-          .eq('room_id', vote.room_id)
-          .eq('user_id', vote.target_user_id);
+        // 2. Remove from active room & reset their matchmaking queue via leave RPC
+        // (also promotes next host if the kicked user happened to be room host)
+        await adminClient.rpc('leave_study_room', {
+          p_user_id: vote.target_user_id,
+          p_room_id: vote.room_id,
+        });
 
         // 3. Immediately disconnect & revoke LiveKit session
         const { data: room } = await adminClient
@@ -300,10 +361,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
           .maybeSingle();
 
         if (room?.livekit_room_name) {
-          await removeLiveKitParticipant(
-            room.livekit_room_name,
-            vote.target_user_id,
-          );
+          try {
+            await removeLiveKitParticipant(
+              room.livekit_room_name,
+              vote.target_user_id,
+            );
+          } catch (err) {
+            console.error(
+              '[group-study-vote] LiveKit disconnect error:',
+              err instanceof Error ? err.message : 'unknown',
+            );
+          }
         }
 
         await Promise.all([
@@ -314,9 +382,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
             yesCount,
             activeMemberCount: vote.active_member_count,
           }),
-          broadcastRealtimeEvent(`room:${vote.room_id}`, 'room_members_changed', {
-            roomId: vote.room_id,
-          }),
+          broadcastRealtimeEvent(
+            `room:${vote.room_id}`,
+            'room_members_changed',
+            { roomId: vote.room_id },
+          ),
         ]);
 
         return jsonResponse({
@@ -327,10 +397,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
         });
       }
 
-      await adminClient
+      const { error: countErr } = await adminClient
         .from('kick_votes')
         .update({ yes_count: yesCount })
         .eq('id', voteId);
+
+      if (countErr) {
+        return jsonResponse({ error: 'Unable to update ballot tally' }, 500);
+      }
 
       await broadcastRealtimeEvent(`room:${vote.room_id}`, 'kick_vote_updated', {
         voteId: vote.id,
@@ -352,10 +426,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     if (body.action === 'resolve') {
-      const { voteId } = body;
-      if (!voteId) {
-        return jsonResponse({ error: 'voteId is required' }, 400);
+      if (!isUuid(body.voteId)) {
+        return jsonResponse({ error: 'Valid voteId is required' }, 400);
       }
+      const voteId = body.voteId.trim();
 
       const { data: vote } = await adminClient
         .from('kick_votes')
@@ -382,16 +456,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
         vote.status === 'open' &&
         new Date(vote.expires_at).getTime() <= Date.now()
       ) {
-        await adminClient
+        const { data: updatedRow } = await adminClient
           .from('kick_votes')
           .update({ status: 'expired', resolved_at: new Date().toISOString() })
           .eq('id', voteId)
-          .eq('status', 'open');
+          .eq('status', 'open')
+          .select('id')
+          .maybeSingle();
 
-        await broadcastRealtimeEvent(`room:${vote.room_id}`, 'kick_vote_expired', {
-          voteId: vote.id,
-          targetUserId: vote.target_user_id,
-        });
+        if (updatedRow) {
+          await broadcastRealtimeEvent(
+            `room:${vote.room_id}`,
+            'kick_vote_expired',
+            {
+              voteId: vote.id,
+              targetUserId: vote.target_user_id,
+            },
+          );
+        }
 
         return jsonResponse({ voteId: vote.id, status: 'expired' });
       }

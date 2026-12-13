@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 
+import { useIsOffline } from '@shared/api';
 import { redactErrorForUser } from '@shared/security';
-import { Button, colors, spacing } from '@shared/ui';
+import { Button, spacing, type ThemeColors, useThemeStyles } from '@shared/ui';
 
 import {
   type OAuthProvider,
@@ -15,6 +16,8 @@ interface OAuthButtonsProps {
 }
 
 export function OAuthButtons({ disabled = false, onError }: OAuthButtonsProps) {
+  const styles = useThemeStyles(createStyles);
+  const isOffline = useIsOffline();
   const [activeProvider, setActiveProvider] = useState<OAuthProvider | null>(
     null,
   );
@@ -30,7 +33,7 @@ export function OAuthButtons({ disabled = false, onError }: OAuthButtonsProps) {
     }
   };
 
-  const busy = disabled || activeProvider !== null;
+  const busy = disabled || isOffline || activeProvider !== null;
 
   return (
     <View style={styles.container}>
@@ -62,28 +65,29 @@ export function OAuthButtons({ disabled = false, onError }: OAuthButtonsProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    marginTop: spacing.lg,
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: spacing.lg,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: colors.border,
-  },
-  dividerText: {
-    marginHorizontal: spacing.md,
-    fontSize: 12,
-    fontWeight: '500',
-    color: colors.textMuted,
-    textTransform: 'uppercase',
-  },
-  button: {
-    marginBottom: spacing.sm,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    container: {
+      marginTop: spacing.lg,
+    },
+    dividerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginBottom: spacing.lg,
+    },
+    dividerLine: {
+      flex: 1,
+      height: 1,
+      backgroundColor: colors.border,
+    },
+    dividerText: {
+      marginHorizontal: spacing.md,
+      fontSize: 12,
+      fontWeight: '500',
+      color: colors.textMuted,
+      textTransform: 'uppercase',
+    },
+    button: {
+      marginBottom: spacing.sm,
+    },
+  });

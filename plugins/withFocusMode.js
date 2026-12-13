@@ -9,10 +9,10 @@ const path = require('path');
 
 /**
  * Expo Config Plugin for StudySync Focus Mode:
- * - Android: declares permissions & FocusMonitorService, copies Kotlin bridge
- *   sources into the prebuilt app, and registers FocusModePackage in MainApplication.
- * - iOS: adds com.apple.developer.family-controls entitlement and copies Swift/ObjC
- *   bridge sources into the prebuilt iOS project.
+ * - Android: declares permissions, <queries>, and FocusMonitorService
+ *   (including Android 14+ specialUse foreground service property), copies
+ *   Kotlin bridge sources, and registers FocusModePackage in MainApplication.
+ * - iOS: adds com.apple.developer.family-controls entitlement and Info.plist keys.
  */
 function withFocusMode(config) {
   config = withAndroidManifest(config, (mod) => {
@@ -24,6 +24,8 @@ function withFocusMode(config) {
       'android.permission.SYSTEM_ALERT_WINDOW',
       'android.permission.FOREGROUND_SERVICE',
       'android.permission.FOREGROUND_SERVICE_SPECIAL_USE',
+      'android.permission.POST_NOTIFICATIONS',
+      'android.permission.BLUETOOTH_CONNECT',
     ];
 
     for (const permission of requiredPermissions) {
@@ -37,21 +39,60 @@ function withFocusMode(config) {
       }
     }
 
+    manifest.queries = manifest.queries || [{}];
+    const queriesNode = manifest.queries[0];
+    queriesNode.intent = queriesNode.intent || [];
+
+    const requiredIntents = [
+      {
+        action: [{ $: { 'android:name': 'android.intent.action.VIEW' } }],
+        data: [{ $: { 'android:scheme': 'tel' } }],
+      },
+      {
+        action: [{ $: { 'android:name': 'android.intent.action.DIAL' } }],
+      },
+    ];
+
+    for (const intentObj of requiredIntents) {
+      const actionName = intentObj.action[0].$['android:name'];
+      const scheme = intentObj.data?.[0]?.$?.['android:scheme'];
+      const alreadyExists = queriesNode.intent.some(
+        (existing) =>
+          existing.action?.[0]?.$?.['android:name'] === actionName &&
+          existing.data?.[0]?.$?.['android:scheme'] === scheme,
+      );
+      if (!alreadyExists) {
+        queriesNode.intent.push(intentObj);
+      }
+    }
+
     const application = manifest.application?.[0];
     if (application) {
       application.service = application.service || [];
       const serviceName = 'com.studysync.focusmode.FocusMonitorService';
-      const hasService = application.service.some(
+      const existingSvc = application.service.find(
         (svc) => svc.$?.['android:name'] === serviceName,
       );
-      if (!hasService) {
-        application.service.push({
-          $: {
-            'android:name': serviceName,
-            'android:exported': 'false',
-            'android:foregroundServiceType': 'specialUse',
+      const serviceEntry = {
+        $: {
+          'android:name': serviceName,
+          'android:exported': 'false',
+          'android:foregroundServiceType': 'specialUse',
+        },
+        property: [
+          {
+            $: {
+              'android:name': 'android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE',
+              'android:value':
+                'Blocks non-whitelisted distracting apps during active study focus sessions',
+            },
           },
-        });
+        ],
+      };
+      if (!existingSvc) {
+        application.service.push(serviceEntry);
+      } else {
+        existingSvc.property = serviceEntry.property;
       }
     }
 
@@ -65,12 +106,23 @@ function withFocusMode(config) {
         'import com.facebook.react.PackageList',
         'import com.facebook.react.PackageList\nimport com.studysync.focusmode.FocusModePackage',
       );
-      contents = contents.replace(
-        'PackageList(this).packages.apply {',
-        'PackageList(this).packages.apply {\n              add(FocusModePackage())',
-      );
-      mod.modResults.contents = contents;
     }
+
+    if (!contents.includes('FocusModePackage()')) {
+      if (contents.includes('PackageList(this).packages.apply {')) {
+        contents = contents.replace(
+          'PackageList(this).packages.apply {',
+          'PackageList(this).packages.apply {\n              add(FocusModePackage())',
+        );
+      } else if (contents.includes('val packages = PackageList(this).packages')) {
+        contents = contents.replace(
+          'val packages = PackageList(this).packages',
+          'val packages = PackageList(this).packages\n            packages.add(FocusModePackage())',
+        );
+      }
+    }
+
+    mod.modResults.contents = contents;
     return mod;
   });
 

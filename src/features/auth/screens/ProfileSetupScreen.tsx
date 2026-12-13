@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useIsOffline } from '@shared/api';
 import {
   profileUpdateSchema,
   redactErrorForUser,
@@ -8,12 +9,16 @@ import {
 } from '@shared/security';
 import {
   Button,
-  colors,
   Input,
   NicheSelector,
+  radii,
   Screen,
   spacing,
   StatusBanner,
+  type ThemeColors,
+  type ThemeMode,
+  useTheme,
+  useThemeStyles,
 } from '@shared/ui';
 
 import { signOutUser } from '../api/authApi';
@@ -24,11 +29,24 @@ interface ProfileSetupScreenProps {
   mode?: 'onboarding' | 'settings';
 }
 
+const THEME_OPTIONS: ReadonlyArray<{ id: ThemeMode; label: string }> = [
+  { id: 'system', label: 'System' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
+];
+
 export function ProfileSetupScreen({
   mode = 'onboarding',
 }: ProfileSetupScreenProps) {
+  const styles = useThemeStyles(createStyles);
+  const { themeMode, resolvedTheme, setThemeMode } = useTheme();
+  const isOffline = useIsOffline();
   const { userId } = useAuth();
-  const { data: profile } = useMyProfile(userId);
+  const {
+    data: profile,
+    isError: isProfileError,
+    refetch: refetchProfile,
+  } = useMyProfile(userId);
   const updateProfile = useUpdateProfile(userId ?? '');
 
   const [displayName, setDisplayName] = useState('');
@@ -45,17 +63,25 @@ export function ProfileSetupScreen({
   } | null>(null);
   const [signingOut, setSigningOut] = useState(false);
 
+  const isDirtyRef = useRef(false);
+  const hydratedStampRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (!profile) {
       return;
     }
+    const stamp = `${profile.id}:${profile.updated_at}`;
+    if (isDirtyRef.current || hydratedStampRef.current === stamp) {
+      return;
+    }
+    hydratedStampRef.current = stamp;
     setDisplayName(profile.display_name ?? '');
     setStudyNiche(profile.study_niche ?? null);
     setAvatarUrl(profile.avatar_url ?? '');
   }, [profile]);
 
   const handleSave = async () => {
-    if (!userId) {
+    if (!userId || updateProfile.isPending || isOffline) {
       return;
     }
 
@@ -85,6 +111,7 @@ export function ProfileSetupScreen({
     setFieldErrors({});
     try {
       await updateProfile.mutateAsync(parsed.data);
+      isDirtyRef.current = false;
       if (mode === 'settings') {
         setBanner({
           tone: 'success',
@@ -100,6 +127,9 @@ export function ProfileSetupScreen({
   };
 
   const handleSignOut = async () => {
+    if (signingOut) {
+      return;
+    }
     setSigningOut(true);
     try {
       await signOutUser();
@@ -118,7 +148,7 @@ export function ProfileSetupScreen({
   return (
     <Screen>
       <View style={styles.header}>
-        <Text style={styles.title}>
+        <Text style={styles.title} accessibilityRole="header">
           {isOnboarding ? 'Complete your profile' : 'Profile & Privacy'}
         </Text>
         <Text style={styles.subtitle}>
@@ -128,6 +158,21 @@ export function ProfileSetupScreen({
         </Text>
       </View>
 
+      {isProfileError ? (
+        <View style={styles.errorBox}>
+          <StatusBanner
+            message="Could not sync latest profile from server."
+            tone="error"
+          />
+          <Button
+            label="Retry Profile Sync"
+            variant="secondary"
+            onPress={() => void refetchProfile()}
+            style={styles.retryButton}
+          />
+        </View>
+      ) : null}
+
       {banner ? (
         <StatusBanner message={banner.message} tone={banner.tone} />
       ) : null}
@@ -135,21 +180,30 @@ export function ProfileSetupScreen({
       <Input
         label="Display Name"
         value={displayName}
-        onChangeText={setDisplayName}
+        onChangeText={(value) => {
+          isDirtyRef.current = true;
+          setDisplayName(value);
+        }}
         placeholder="How peers see you in study rooms"
         error={fieldErrors.display_name}
       />
 
       <NicheSelector
         value={studyNiche}
-        onChange={setStudyNiche}
+        onChange={(nextNiche) => {
+          isDirtyRef.current = true;
+          setStudyNiche(nextNiche);
+        }}
         error={fieldErrors.study_niche}
       />
 
       <Input
         label="Avatar URL (optional)"
         value={avatarUrl}
-        onChangeText={setAvatarUrl}
+        onChangeText={(value) => {
+          isDirtyRef.current = true;
+          setAvatarUrl(value);
+        }}
         autoCapitalize="none"
         keyboardType="url"
         placeholder="https://..."
@@ -157,10 +211,60 @@ export function ProfileSetupScreen({
         error={fieldErrors.avatar_url}
       />
 
+      {!isOnboarding ? (
+        <View style={styles.appearanceCard}>
+          <View style={styles.appearanceHeader}>
+            <Text style={styles.appearanceTitle}>Appearance</Text>
+            <Text style={styles.appearanceMeta}>
+              {themeMode === 'system'
+                ? `Following system (${resolvedTheme})`
+                : `${resolvedTheme === 'dark' ? 'Dark' : 'Light'} theme`}
+            </Text>
+          </View>
+          <View
+            style={styles.themeRow}
+            accessibilityRole="radiogroup"
+            accessibilityLabel="App appearance theme"
+          >
+            {THEME_OPTIONS.map((option) => {
+              const selected = themeMode === option.id;
+              return (
+                <Pressable
+                  key={option.id}
+                  accessibilityRole="radio"
+                  accessibilityLabel={`${option.label} theme`}
+                  accessibilityState={{ selected }}
+                  onPress={() => setThemeMode(option.id)}
+                  style={[
+                    styles.themeChip,
+                    selected && styles.themeChipSelected,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.themeChipText,
+                      selected && styles.themeChipTextSelected,
+                    ]}
+                  >
+                    {option.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
+
       <Button
-        label={isOnboarding ? 'Continue to StudySync' : 'Save Profile'}
+        label={
+          isOffline
+            ? 'Offline — Reconnect to Save'
+            : isOnboarding
+              ? 'Continue to StudySync'
+              : 'Save Profile'
+        }
         loading={updateProfile.isPending}
-        disabled={signingOut}
+        disabled={signingOut || isOffline}
         onPress={() => void handleSave()}
       />
 
@@ -176,23 +280,82 @@ export function ProfileSetupScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  header: {
-    marginTop: spacing.md,
-    marginBottom: spacing.xl,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: colors.text,
-    marginBottom: spacing.xs,
-  },
-  subtitle: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.textSecondary,
-  },
-  signOutButton: {
-    marginTop: spacing.md,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    header: {
+      marginTop: spacing.md,
+      marginBottom: spacing.xl,
+    },
+    title: {
+      fontSize: 26,
+      fontWeight: '700',
+      color: colors.text,
+      marginBottom: spacing.xs,
+    },
+    subtitle: {
+      fontSize: 14,
+      lineHeight: 20,
+      color: colors.textSecondary,
+    },
+    errorBox: {
+      marginBottom: spacing.sm,
+    },
+    retryButton: {
+      marginBottom: spacing.md,
+    },
+    appearanceCard: {
+      backgroundColor: colors.surface,
+      borderRadius: radii.lg,
+      padding: spacing.lg,
+      borderWidth: 1,
+      borderColor: colors.border,
+      marginBottom: spacing.lg,
+    },
+    appearanceHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: spacing.sm,
+      gap: spacing.sm,
+    },
+    appearanceTitle: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    appearanceMeta: {
+      fontSize: 12,
+      color: colors.textSecondary,
+    },
+    themeRow: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+    },
+    themeChip: {
+      flex: 1,
+      minHeight: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: radii.md,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.background,
+      paddingHorizontal: spacing.sm,
+    },
+    themeChipSelected: {
+      backgroundColor: colors.primarySoft,
+      borderColor: colors.primaryText,
+    },
+    themeChipText: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.textSecondary,
+    },
+    themeChipTextSelected: {
+      color: colors.primaryText,
+      fontWeight: '700',
+    },
+    signOutButton: {
+      marginTop: spacing.md,
+    },
+  });

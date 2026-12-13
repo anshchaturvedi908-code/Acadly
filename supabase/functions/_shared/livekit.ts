@@ -81,8 +81,8 @@ export async function createLiveKitParticipantToken(
 }
 
 /**
- * Immediately disconnects a kicked participant via LiveKit RoomService Twirp API,
- * terminating their active WebRTC session so they cannot continue media/chat.
+ * Immediately disconnects a kicked or departing participant via LiveKit
+ * RoomService Twirp API, terminating their active WebRTC session.
  */
 export async function removeLiveKitParticipant(
   roomName: string,
@@ -116,12 +116,13 @@ export async function removeLiveKitParticipant(
         room: roomName,
         identity,
       }),
+      signal: AbortSignal.timeout(8000),
     },
   );
 
   // 404 / not_found is harmless if the participant already disconnected
   if (!response.ok && response.status !== 404) {
     const text = await response.text();
-    console.error('[livekit] RemoveParticipant failed:', response.status, text);
+    throw new Error(`LiveKit RemoveParticipant failed (${response.status}): ${text}`);
   }
 }

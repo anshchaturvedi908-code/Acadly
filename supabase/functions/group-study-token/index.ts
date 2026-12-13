@@ -1,4 +1,9 @@
-import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
+import {
+  corsHeaders,
+  isUuid,
+  jsonResponse,
+  parseJsonBody,
+} from '../_shared/cors.ts';
 import { getLiveKitEnv } from '../_shared/env.ts';
 import { createLiveKitParticipantToken } from '../_shared/livekit.ts';
 import { enforceRateLimit } from '../_shared/rateLimit.ts';
@@ -46,22 +51,30 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return rateLimitRes;
     }
 
-    const body = (await req.json()) as TokenRequestPayload;
-    const roomId = body.roomId?.trim();
-    if (!roomId) {
-      return jsonResponse({ error: 'roomId is required' }, 400);
+    const parsedBody = await parseJsonBody<TokenRequestPayload>(req);
+    if ('errorResponse' in parsedBody) {
+      return parsedBody.errorResponse;
     }
+    const rawRoomId = parsedBody.data.roomId;
+    if (!isUuid(rawRoomId)) {
+      return jsonResponse({ error: 'Valid roomId is required' }, 400);
+    }
+    const roomId = rawRoomId.trim();
 
     const adminClient = createAdminSupabaseClient();
 
-    // 1. Check room exists and is active
+    // 1. Check room exists, is active, and has not expired
     const { data: room, error: roomError } = await adminClient
       .from('study_rooms')
-      .select('id, status, livekit_room_name, study_niche')
+      .select('id, status, livekit_room_name, study_niche, active_until')
       .eq('id', roomId)
       .maybeSingle();
 
-    if (roomError || !room || room.status !== 'active') {
+    const isExpired = Boolean(
+      room?.active_until && new Date(room.active_until).getTime() <= Date.now(),
+    );
+
+    if (roomError || !room || room.status !== 'active' || isExpired) {
       return jsonResponse({ error: 'Study room is no longer active' }, 404);
     }
 

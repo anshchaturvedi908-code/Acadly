@@ -1,5 +1,5 @@
 import { fetchPublicProfilesByIds } from '@features/auth';
-import { type StudyRoomRow, supabase } from '@shared/api';
+import { invokeEdgeFunction, type StudyRoomRow, supabase } from '@shared/api';
 import type { StudyNiche } from '@shared/security';
 
 import type {
@@ -8,52 +8,62 @@ import type {
   RoomMemberProfile,
 } from '../types';
 
-async function invokeGroupStudyFunction<T>(
-  functionName: string,
-  body: Record<string, unknown>,
-): Promise<T> {
-  const { data, error } = await supabase.functions.invoke<T & { error?: string }>(
-    functionName,
-    { body },
-  );
-
-  if (error) {
-    throw new Error(error.message || 'Request failed');
-  }
-  if (data && typeof data === 'object' && 'error' in data && data.error) {
-    throw new Error(String(data.error));
-  }
-  if (!data) {
-    throw new Error('Empty response from server');
-  }
-
-  return data;
-}
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function enqueueMatchmaking(): Promise<MatchmakingResponse> {
-  return invokeGroupStudyFunction<MatchmakingResponse>(
-    'group-study-matchmake',
-    { action: 'enqueue' },
-  );
+  return invokeEdgeFunction<MatchmakingResponse>('group-study-matchmake', {
+    action: 'enqueue',
+  });
 }
 
 export async function cancelMatchmaking(): Promise<void> {
-  await invokeGroupStudyFunction<{ status: string }>('group-study-matchmake', {
+  await invokeEdgeFunction<{ status: string }>('group-study-matchmake', {
     action: 'cancel',
   });
 }
 
+export async function joinOpenStudyRoom(roomId: string): Promise<void> {
+  await invokeEdgeFunction<{ status: string; roomId: string }>(
+    'group-study-matchmake',
+    {
+      action: 'join',
+      roomId,
+    },
+  );
+}
+
 export async function leaveStudyRoom(roomId: string): Promise<void> {
-  await invokeGroupStudyFunction<{ status: string }>('group-study-matchmake', {
+  await invokeEdgeFunction<{ status: string }>('group-study-matchmake', {
     action: 'leave',
     roomId,
   });
 }
 
+export async function fetchMyQueueStatus(userId: string): Promise<{
+  status: 'idle' | 'waiting' | 'matched' | 'cancelled';
+  matchedRoomId: string | null;
+}> {
+  const { data, error } = await supabase
+    .from('matchmaking_queue')
+    .select('status, matched_room_id')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (error || !data) {
+    return { status: 'idle', matchedRoomId: null };
+  }
+
+  return {
+    status: data.status,
+    matchedRoomId: data.matched_room_id,
+  };
+}
+
 export async function fetchLiveKitToken(
   roomId: string,
 ): Promise<LiveKitCredentials> {
-  return invokeGroupStudyFunction<LiveKitCredentials>('group-study-token', {
+  return invokeEdgeFunction<LiveKitCredentials>('group-study-token', {
     roomId,
   });
 }
@@ -68,7 +78,7 @@ export async function initiateKickVote(
   activeMemberCount: number;
   expiresAt: string;
 }> {
-  return invokeGroupStudyFunction('group-study-vote', {
+  return invokeEdgeFunction('group-study-vote', {
     action: 'initiate',
     roomId,
     targetUserId,
@@ -84,7 +94,7 @@ export async function castKickVote(
   yesCount: number;
   activeMemberCount: number;
 }> {
-  return invokeGroupStudyFunction('group-study-vote', {
+  return invokeEdgeFunction('group-study-vote', {
     action: 'cast',
     voteId,
     choice,
@@ -92,7 +102,7 @@ export async function castKickVote(
 }
 
 export async function resolveKickVote(voteId: string): Promise<void> {
-  await invokeGroupStudyFunction('group-study-vote', {
+  await invokeEdgeFunction('group-study-vote', {
     action: 'resolve',
     voteId,
   });
@@ -101,6 +111,7 @@ export async function resolveKickVote(voteId: string): Promise<void> {
 export async function fetchActiveRoomsByNiche(
   niche: StudyNiche,
 ): Promise<Array<StudyRoomRow & { memberCount: number }>> {
+  const nowIso = new Date().toISOString();
   const { data: rooms, error } = await supabase
     .from('study_rooms')
     .select(
@@ -109,6 +120,7 @@ export async function fetchActiveRoomsByNiche(
     .eq('status', 'active')
     .eq('is_private', false)
     .eq('study_niche', niche)
+    .or(`active_until.is.null,active_until.gt.${nowIso}`)
     .order('created_at', { ascending: false })
     .limit(15);
 
@@ -121,13 +133,17 @@ export async function fetchActiveRoomsByNiche(
     return [];
   }
 
-  const { data: memberRows } = await supabase
+  const { data: memberRows, error: memberError } = await supabase
     .from('study_room_members')
     .select('room_id')
     .in(
       'room_id',
       roomList.map((r) => r.id),
     );
+
+  if (memberError) {
+    throw memberError;
+  }
 
   const countMap = new Map<string, number>();
   for (const row of memberRows ?? []) {
@@ -143,6 +159,10 @@ export async function fetchActiveRoomsByNiche(
 export async function fetchRoomDetails(
   roomId: string,
 ): Promise<StudyRoomRow | null> {
+  if (!UUID_REGEX.test(roomId)) {
+    return null;
+  }
+
   const { data, error } = await supabase
     .from('study_rooms')
     .select(
@@ -161,6 +181,10 @@ export async function fetchRoomDetails(
 export async function fetchRoomMembersWithProfiles(
   roomId: string,
 ): Promise<RoomMemberProfile[]> {
+  if (!UUID_REGEX.test(roomId)) {
+    return [];
+  }
+
   const { data: members, error } = await supabase
     .from('study_room_members')
     .select('user_id, role')
@@ -189,19 +213,4 @@ export async function fetchRoomMembersWithProfiles(
       role: member.role,
     };
   });
-}
-
-export async function joinOpenStudyRoom(
-  roomId: string,
-  userId: string,
-): Promise<void> {
-  const { error } = await supabase.from('study_room_members').insert({
-    room_id: roomId,
-    user_id: userId,
-    role: 'member',
-  });
-
-  if (error) {
-    throw error;
-  }
 }

@@ -1,7 +1,8 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { colors, radii, spacing } from './theme';
+import { radii, spacing, type ThemeColors } from './theme';
+import { useThemeStyles } from './ThemeContext';
 
 interface BannerProps {
   message: string;
@@ -9,7 +10,9 @@ interface BannerProps {
 }
 
 export function StatusBanner({ message, tone = 'error' }: BannerProps) {
+  const styles = useThemeStyles(createStyles);
   const isError = tone === 'error';
+
   return (
     <View
       accessibilityRole="alert"
@@ -25,30 +28,31 @@ export function StatusBanner({ message, tone = 'error' }: BannerProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    padding: spacing.md,
-    borderRadius: radii.md,
-    marginBottom: spacing.lg,
-    borderWidth: 1,
-  },
-  errorBg: {
-    backgroundColor: colors.dangerSoft,
-    borderColor: '#FECACA',
-  },
-  successBg: {
-    backgroundColor: colors.successSoft,
-    borderColor: '#BBF7D0',
-  },
-  text: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '500',
-  },
-  errorText: {
-    color: colors.danger,
-  },
-  successText: {
-    color: colors.success,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    container: {
+      padding: spacing.md,
+      borderRadius: radii.md,
+      marginBottom: spacing.lg,
+      borderWidth: 1,
+    },
+    errorBg: {
+      backgroundColor: colors.dangerSoft,
+      borderColor: colors.dangerBorder,
+    },
+    successBg: {
+      backgroundColor: colors.successSoft,
+      borderColor: colors.successBorder,
+    },
+    text: {
+      fontSize: 13,
+      lineHeight: 18,
+      fontWeight: '500',
+    },
+    errorText: {
+      color: colors.dangerText,
+    },
+    successText: {
+      color: colors.successText,
+    },
+  });

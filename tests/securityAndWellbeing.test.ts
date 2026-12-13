@@ -4,6 +4,8 @@ import test from 'node:test';
 (globalThis as Record<string, unknown>).__DEV__ = false;
 
 import {
+  displayNameSchema,
+  isHttpsUrl,
   isTrustedRedirectUri,
   passwordSchema,
   profileUpdateSchema,
@@ -16,9 +18,22 @@ import {
   getAdaptiveFollowUpQuestion,
 } from '../src/features/wellbeing/utils/wellbeingSafety.ts';
 
-test('sanitizePlainText strips HTML tags and control characters', () => {
-  const dirty = '  Hello <script>alert(1)</script>\u0007 world  ';
+test('sanitizePlainText strips HTML tags and control characters while keeping math operators', () => {
+  const dirty = '  Hello <script>alert(1)</script>\u0007\u200B world  ';
   assert.equal(sanitizePlainText(dirty, 100), 'Hello alert(1) world');
+
+  const unclosed = 'Notes <script src=x';
+  assert.equal(sanitizePlainText(unclosed, 100), 'Notes');
+
+  const math = 'sleep < 5 and stress > 4';
+  assert.equal(sanitizePlainText(math, 100), 'sleep < 5 and stress > 4');
+});
+
+test('isHttpsUrl only accepts https scheme URLs', () => {
+  assert.equal(isHttpsUrl('https://cdn.example.com/avatar.png'), true);
+  assert.equal(isHttpsUrl('http://cdn.example.com/avatar.png'), false);
+  assert.equal(isHttpsUrl('javascript:alert(1)'), false);
+  assert.equal(isHttpsUrl(null), false);
 });
 
 test('isTrustedRedirectUri only allows expected app scheme in production', () => {
@@ -30,6 +45,12 @@ test('isTrustedRedirectUri only allows expected app scheme in production', () =>
     isTrustedRedirectUri('https://evil.example.com/callback', 'studysync'),
     false,
   );
+});
+
+test('displayNameSchema supports Unicode and apostrophes while rejecting HTML', () => {
+  assert.equal(displayNameSchema.safeParse("Aarav O'Connor").success, true);
+  assert.equal(displayNameSchema.safeParse('आरव शर्मा').success, true);
+  assert.equal(displayNameSchema.safeParse('<script>x</script>').success, false);
 });
 
 test('signUpSchema enforces password complexity and valid study niche', () => {
@@ -64,7 +85,7 @@ test('profileUpdateSchema requires https avatar URL when provided', () => {
   assert.equal(httpsAvatar.success, true);
 });
 
-test('redactErrorForUser hides raw SQL / RLS details', () => {
+test('redactErrorForUser hides raw SQL / RLS details but preserves tagged safe client messages', () => {
   const rlsErr = new Error(
     'new row violates row-level security policy for table "profiles"',
   );
@@ -72,12 +93,25 @@ test('redactErrorForUser hides raw SQL / RLS details', () => {
     redactErrorForUser(rlsErr),
     'You do not have permission to perform this action.',
   );
+
+  const safeErr = Object.assign(
+    new Error('At least 7 days of wellbeing check-ins are required'),
+    { isSafeUserMessage: true },
+  );
+  assert.equal(
+    redactErrorForUser(safeErr),
+    'At least 7 days of wellbeing check-ins are required',
+  );
 });
 
-test('detectClientCrisisKeywords flags severe distress phrases accurately', () => {
+test('detectClientCrisisKeywords flags severe distress phrases including smart quotes and obfuscation', () => {
   assert.equal(detectClientCrisisKeywords('Feeling stressed before exams'), false);
   assert.equal(detectClientCrisisKeywords('I feel like I want to die'), true);
   assert.equal(detectClientCrisisKeywords('Thoughts of self-harm lately'), true);
+  assert.equal(detectClientCrisisKeywords('I can\u2019t go on anymore'), true);
+  assert.equal(detectClientCrisisKeywords('self\nharm thoughts'), true);
+  assert.equal(detectClientCrisisKeywords('I <want to die>'), true);
+  assert.equal(detectClientCrisisKeywords('just wanna die tonight'), true);
 });
 
 test('getAdaptiveFollowUpQuestion adapts to low sleep or high stress', () => {

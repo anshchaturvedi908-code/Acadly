@@ -2,7 +2,16 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
 
-import { Button, colors, radii, Screen, spacing, StatusBanner } from '@shared/ui';
+import { redactErrorForUser } from '@shared/security';
+import {
+  Button,
+  radii,
+  Screen,
+  spacing,
+  StatusBanner,
+  type ThemeColors,
+  useThemeStyles,
+} from '@shared/ui';
 
 import {
   FocusModeBridge,
@@ -14,6 +23,7 @@ import type { StudyAIStackParamList } from '../../../navigation/types';
 type Props = NativeStackScreenProps<StudyAIStackParamList, 'FocusPermissions'>;
 
 export function FocusPermissionsScreen({ navigation }: Props) {
+  const styles = useThemeStyles(createStyles);
   const [status, setStatus] = useState<FocusPermissionStatus>({
     usageStatsGranted: false,
     overlayGranted: false,
@@ -25,10 +35,9 @@ export function FocusPermissionsScreen({ navigation }: Props) {
     try {
       const next = await FocusModeBridge.getPermissionStatus();
       setStatus(next);
+      setError(null);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Unable to check permissions',
-      );
+      setError(redactErrorForUser(err));
     }
   }, []);
 
@@ -42,6 +51,42 @@ export function FocusPermissionsScreen({ navigation }: Props) {
     return () => sub.remove();
   }, [refreshStatus]);
 
+  const handleOpenUsageSettings = async () => {
+    setError(null);
+    try {
+      await FocusModeBridge.requestUsageStatsPermission();
+    } catch (err) {
+      setError(redactErrorForUser(err));
+    }
+  };
+
+  const handleOpenOverlaySettings = async () => {
+    setError(null);
+    try {
+      await FocusModeBridge.requestOverlayPermission();
+    } catch (err) {
+      setError(redactErrorForUser(err));
+    }
+  };
+
+  const handleRequestFamilyControls = async () => {
+    setError(null);
+    try {
+      await FocusModeBridge.requestFamilyControlsAuthorization();
+      await refreshStatus();
+    } catch (err) {
+      setError(redactErrorForUser(err));
+    }
+  };
+
+  const goBackSafe = () => {
+    if (navigation.canGoBack()) {
+      navigation.goBack();
+    } else {
+      navigation.navigate('StudyAISetup');
+    }
+  };
+
   const isAndroid = Platform.OS === 'android';
   const allGranted = isAndroid
     ? status.usageStatsGranted && status.overlayGranted
@@ -49,7 +94,9 @@ export function FocusPermissionsScreen({ navigation }: Props) {
 
   return (
     <Screen>
-      <Text style={styles.title}>Focus Mode Permissions</Text>
+      <Text style={styles.title} accessibilityRole="header">
+        Focus Mode Permissions
+      </Text>
       <Text style={styles.subtitle}>
         To block distracting apps while your study timer is running, StudySync
         requests OS-level permission. We never read screen content or log
@@ -92,7 +139,7 @@ export function FocusPermissionsScreen({ navigation }: Props) {
                   : 'Open Usage Access Settings'
               }
               variant={status.usageStatsGranted ? 'secondary' : 'primary'}
-              onPress={() => void FocusModeBridge.requestUsageStatsPermission()}
+              onPress={() => void handleOpenUsageSettings()}
             />
           </View>
 
@@ -121,7 +168,7 @@ export function FocusPermissionsScreen({ navigation }: Props) {
                   : 'Open Overlay Settings'
               }
               variant={status.overlayGranted ? 'secondary' : 'primary'}
-              onPress={() => void FocusModeBridge.requestOverlayPermission()}
+              onPress={() => void handleOpenOverlaySettings()}
             />
           </View>
         </>
@@ -152,11 +199,7 @@ export function FocusPermissionsScreen({ navigation }: Props) {
                 : 'Authorize FamilyControls'
             }
             variant={status.familyControlsAuthorized ? 'secondary' : 'primary'}
-            onPress={() =>
-              void FocusModeBridge.requestFamilyControlsAuthorization().then(() =>
-                refreshStatus(),
-              )
-            }
+            onPress={() => void handleRequestFamilyControls()}
           />
         </View>
       )}
@@ -171,69 +214,70 @@ export function FocusPermissionsScreen({ navigation }: Props) {
       <Button
         label={allGranted ? 'Done — Ready to Focus' : 'Back to Study Setup'}
         variant={allGranted ? 'primary' : 'ghost'}
-        onPress={() => navigation.goBack()}
+        onPress={goBackSafe}
       />
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  title: {
-    fontSize: 25,
-    fontWeight: '700',
-    color: colors.text,
-    marginBottom: spacing.xs,
-  },
-  subtitle: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.textSecondary,
-    marginBottom: spacing.xl,
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    padding: spacing.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    marginBottom: spacing.lg,
-  },
-  rowHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: spacing.xs,
-    gap: spacing.sm,
-  },
-  cardTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.text,
-    flex: 1,
-  },
-  badge: {
-    fontSize: 12,
-    fontWeight: '700',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 3,
-    borderRadius: radii.full,
-    overflow: 'hidden',
-  },
-  badgeGranted: {
-    backgroundColor: colors.successSoft,
-    color: colors.success,
-  },
-  badgePending: {
-    backgroundColor: colors.primarySoft,
-    color: colors.primary,
-  },
-  cardBody: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: colors.textSecondary,
-    marginBottom: spacing.md,
-  },
-  buttonSpacing: {
-    marginBottom: spacing.sm,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    title: {
+      fontSize: 25,
+      fontWeight: '700',
+      color: colors.text,
+      marginBottom: spacing.xs,
+    },
+    subtitle: {
+      fontSize: 14,
+      lineHeight: 20,
+      color: colors.textSecondary,
+      marginBottom: spacing.xl,
+    },
+    card: {
+      backgroundColor: colors.surface,
+      borderRadius: radii.lg,
+      padding: spacing.lg,
+      borderWidth: 1,
+      borderColor: colors.border,
+      marginBottom: spacing.lg,
+    },
+    rowHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: spacing.xs,
+      gap: spacing.sm,
+    },
+    cardTitle: {
+      fontSize: 16,
+      fontWeight: '700',
+      color: colors.text,
+      flex: 1,
+    },
+    badge: {
+      fontSize: 12,
+      fontWeight: '700',
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 3,
+      borderRadius: radii.full,
+      overflow: 'hidden',
+    },
+    badgeGranted: {
+      backgroundColor: colors.successSoft,
+      color: colors.successText,
+    },
+    badgePending: {
+      backgroundColor: colors.primarySoft,
+      color: colors.primaryText,
+    },
+    cardBody: {
+      fontSize: 13,
+      lineHeight: 19,
+      color: colors.textSecondary,
+      marginBottom: spacing.md,
+    },
+    buttonSpacing: {
+      marginBottom: spacing.sm,
+    },
+  });

@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { queryKeys, supabase } from '@shared/api';
-import type { StudyNiche } from '@shared/security';
+import { redactErrorForUser, type StudyNiche } from '@shared/security';
 
 import {
   cancelMatchmaking,
   enqueueMatchmaking,
   fetchActiveRoomsByNiche,
+  fetchMyQueueStatus,
   joinOpenStudyRoom,
 } from '../api/groupStudyApi';
 
@@ -28,10 +29,13 @@ export function useOpenRoomsByNiche(niche: StudyNiche | null | undefined) {
   });
 }
 
-export function useJoinOpenRoom(userId: string | null, niche?: StudyNiche | null) {
+export function useJoinOpenRoom(
+  _userId: string | null,
+  niche?: StudyNiche | null,
+) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (roomId: string) => joinOpenStudyRoom(roomId, userId!),
+    mutationFn: (roomId: string) => joinOpenStudyRoom(roomId),
     onSuccess: () => {
       void client.invalidateQueries({
         queryKey: queryKeys.groupStudy.rooms(niche ?? undefined),
@@ -41,8 +45,8 @@ export function useJoinOpenRoom(userId: string | null, niche?: StudyNiche | null
 }
 
 /**
- * Coordinates niche-based 5-6 person matchmaking via Supabase Edge Functions
- * and Realtime Broadcast + Postgres Changes fallback.
+ * Coordinates niche-based 5-6 person matchmaking via Supabase Edge Functions,
+ * initial queue state hydration, and Realtime Broadcast + Postgres Changes.
  */
 export function useMatchmaking(
   userId: string | null,
@@ -50,6 +54,7 @@ export function useMatchmaking(
   onMatched: (roomId: string) => void,
 ) {
   const client = useQueryClient();
+  const lastMatchedRoomRef = useRef<string | null>(null);
   const [state, setState] = useState<MatchmakingState>({
     status: 'idle',
     waitingCount: 0,
@@ -57,6 +62,57 @@ export function useMatchmaking(
     matchedRoomId: null,
     error: null,
   });
+
+  const completeMatch = useCallback(
+    (roomId: string) => {
+      if (lastMatchedRoomRef.current === roomId) {
+        return;
+      }
+      lastMatchedRoomRef.current = roomId;
+
+      setState({
+        status: 'matched',
+        waitingCount: 0,
+        neededCount: 5,
+        matchedRoomId: roomId,
+        error: null,
+      });
+      void client.invalidateQueries({
+        queryKey: queryKeys.groupStudy.rooms(studyNiche ?? undefined),
+      });
+      onMatched(roomId);
+    },
+    [client, onMatched, studyNiche],
+  );
+
+  // Hydrate existing queue state on mount in case the user returned after navigating away
+  useEffect(() => {
+    if (!userId || !studyNiche) {
+      return;
+    }
+
+    let isMounted = true;
+    void fetchMyQueueStatus(userId).then((q) => {
+      if (!isMounted) {
+        return;
+      }
+      if (q.status === 'waiting') {
+        setState((prev) =>
+          prev.status === 'idle'
+            ? {
+                ...prev,
+                status: 'waiting',
+                waitingCount: Math.max(prev.waitingCount, 1),
+              }
+            : prev,
+        );
+      }
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [studyNiche, userId]);
 
   useEffect(() => {
     if (!userId || !studyNiche || state.status !== 'waiting') {
@@ -88,17 +144,7 @@ export function useMatchmaking(
         const roomId = typeof payload?.roomId === 'string' ? payload.roomId : null;
 
         if (roomId && matchedIds.includes(userId)) {
-          setState({
-            status: 'matched',
-            waitingCount: 0,
-            neededCount: 5,
-            matchedRoomId: roomId,
-            error: null,
-          });
-          void client.invalidateQueries({
-            queryKey: queryKeys.groupStudy.rooms(studyNiche),
-          });
-          onMatched(roomId);
+          completeMatch(roomId);
         }
       })
       .on(
@@ -118,44 +164,37 @@ export function useMatchmaking(
             matched_room_id?: string | null;
           };
           if (row.status === 'matched' && row.matched_room_id) {
-            const roomId = row.matched_room_id;
-            setState({
-              status: 'matched',
-              waitingCount: 0,
-              neededCount: 5,
-              matchedRoomId: roomId,
-              error: null,
-            });
-            onMatched(roomId);
+            completeMatch(row.matched_room_id);
           }
         },
       )
-      .subscribe();
+      .subscribe((status) => {
+        // Re-check queue state right after subscription connects to eliminate
+        // any match events missed during the WebSocket handshake window.
+        if (status === 'SUBSCRIBED' && isMounted) {
+          void fetchMyQueueStatus(userId).then((q) => {
+            if (isMounted && q.status === 'matched' && q.matchedRoomId) {
+              completeMatch(q.matchedRoomId);
+            }
+          });
+        }
+      });
 
     return () => {
       isMounted = false;
       void channel.unsubscribe().then(() => supabase.removeChannel(channel));
     };
-  }, [client, onMatched, state.status, studyNiche, userId]);
+  }, [completeMatch, state.status, studyNiche, userId]);
 
   const startMutation = useMutation({
     mutationFn: enqueueMatchmaking,
     onMutate: () => {
+      lastMatchedRoomRef.current = null;
       setState((prev) => ({ ...prev, error: null }));
     },
     onSuccess: (res) => {
       if (res.status === 'matched') {
-        setState({
-          status: 'matched',
-          waitingCount: 0,
-          neededCount: 5,
-          matchedRoomId: res.roomId,
-          error: null,
-        });
-        void client.invalidateQueries({
-          queryKey: queryKeys.groupStudy.rooms(studyNiche ?? undefined),
-        });
-        onMatched(res.roomId);
+        completeMatch(res.roomId);
       } else {
         setState({
           status: 'waiting',
@@ -170,7 +209,7 @@ export function useMatchmaking(
       setState((prev) => ({
         ...prev,
         status: 'idle',
-        error: err instanceof Error ? err.message : 'Unable to start matchmaking',
+        error: redactErrorForUser(err),
       }));
     },
   });
@@ -178,6 +217,7 @@ export function useMatchmaking(
   const cancelMutation = useMutation({
     mutationFn: cancelMatchmaking,
     onSettled: () => {
+      lastMatchedRoomRef.current = null;
       setState({
         status: 'idle',
         waitingCount: 0,
@@ -194,13 +234,15 @@ export function useMatchmaking(
     isCancelling: cancelMutation.isPending,
     startMatchmaking: () => startMutation.mutate(),
     cancelMatchmaking: () => cancelMutation.mutate(),
-    resetMatchState: () =>
+    resetMatchState: () => {
+      lastMatchedRoomRef.current = null;
       setState({
         status: 'idle',
         waitingCount: 0,
         neededCount: 5,
         matchedRoomId: null,
         error: null,
-      }),
+      });
+    },
   };
 }

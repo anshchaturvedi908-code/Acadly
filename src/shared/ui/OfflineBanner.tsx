@@ -3,12 +3,14 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { useIsOffline } from '@shared/api';
 
-import { colors, spacing } from './theme';
+import { spacing, type ThemeColors } from './theme';
+import { useThemeStyles } from './ThemeContext';
 
 export function OfflineBanner() {
   const isOffline = useIsOffline();
+  const styles = useThemeStyles(createStyles);
 
-  if (!isOnlineGuard(isOffline)) {
+  if (!isOffline) {
     return null;
   }
 
@@ -22,22 +24,19 @@ export function OfflineBanner() {
   );
 }
 
-function isOnlineGuard(offline: boolean): boolean {
-  return offline;
-}
-
-const styles = StyleSheet.create({
-  banner: {
-    backgroundColor: '#FEF3C7',
-    borderBottomWidth: 1,
-    borderBottomColor: '#FDE68A',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-  },
-  text: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#92400E',
-    textAlign: 'center',
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    banner: {
+      backgroundColor: colors.warningSoft,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.warningBorder,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+    },
+    text: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.warningText,
+      textAlign: 'center',
+    },
+  });

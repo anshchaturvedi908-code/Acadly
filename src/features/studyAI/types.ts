@@ -57,6 +57,7 @@ export interface GeneratedQuizResponse {
   submitted: boolean;
   score?: number | null;
   weakAreas?: string[];
+  results?: QuizQuestionResult[];
 }
 
 export interface QuizQuestionAnswerInput {

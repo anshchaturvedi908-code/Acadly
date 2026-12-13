@@ -14,18 +14,22 @@ const env = getClientEnv();
 
 export const navigationLinking: LinkingOptions<RootParamList> = {
   prefixes: [Linking.createURL('/'), `${env.appScheme}://`],
+  filter: (url) =>
+    !url.includes('auth/callback') && !url.includes('+expo-auth-session'),
   config: {
     screens: {
       SignIn: 'sign-in',
       SignUp: 'sign-up',
       ForgotPassword: 'forgot-password',
       GroupStudy: {
+        initialRouteName: 'GroupStudyLobby',
         screens: {
           GroupStudyLobby: 'group-study',
           GroupStudyRoom: 'group-study/room/:roomId',
         },
       },
       StudyAI: {
+        initialRouteName: 'StudyAISetup',
         screens: {
           StudyAISetup: 'study-ai',
           FocusPermissions: 'study-ai/permissions',
@@ -35,6 +39,7 @@ export const navigationLinking: LinkingOptions<RootParamList> = {
         },
       },
       Wellbeing: {
+        initialRouteName: 'WellbeingHome',
         screens: {
           WellbeingHome: 'wellbeing',
           WellbeingReport: 'wellbeing/report/:reportId',

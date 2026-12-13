@@ -87,21 +87,29 @@ export async function fetchPublicProfile(
 export async function fetchPublicProfilesByIds(
   userIds: string[],
 ): Promise<PublicProfile[]> {
-  const uniqueIds = Array.from(new Set(userIds.filter(Boolean))).slice(0, 100);
+  const uniqueIds = Array.from(new Set(userIds.filter(Boolean)));
   if (uniqueIds.length === 0) {
     return [];
   }
 
-  const { data, error } = await supabase
-    .from('public_profiles')
-    .select(PUBLIC_PROFILE_COLUMNS)
-    .in('id', uniqueIds);
+  const chunkSize = 100;
+  const results: PublicProfile[] = [];
+  for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+    const chunk = uniqueIds.slice(i, i + chunkSize);
+    const { data, error } = await supabase
+      .from('public_profiles')
+      .select(PUBLIC_PROFILE_COLUMNS)
+      .in('id', chunk);
 
-  if (error) {
-    throw error;
+    if (error) {
+      throw error;
+    }
+    if (data) {
+      results.push(...data);
+    }
   }
 
-  return data ?? [];
+  return results;
 }
 
 /**

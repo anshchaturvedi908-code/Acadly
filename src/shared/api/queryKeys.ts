@@ -32,8 +32,8 @@ export const queryKeys = {
   },
   wellbeing: {
     all: ['wellbeing'] as const,
-    checkins: (userId: string) => ['wellbeing', 'checkins', userId] as const,
-    logs: (userId: string) => ['wellbeing', 'logs', userId] as const,
+    logs: (userId: string, days = 14) =>
+      ['wellbeing', 'logs', userId, days] as const,
     reports: (userId: string) => ['wellbeing', 'reports', userId] as const,
     counselors: (filters?: {
       language?: string;
