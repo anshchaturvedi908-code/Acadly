@@ -426,16 +426,6 @@ export type Database = {
     };
     Functions: {
       abandon_study_session: {
-<<<<<<< HEAD
-        Args: {
-          p_session_id: string;
-        };
-        Returns: undefined;
-      };
-      get_my_profile: {
-        Args: Record<string, never>;
-        Returns: ProfileRow[];
-=======
         Args: { p_session_id: string };
         Returns: undefined;
       };
@@ -492,7 +482,6 @@ export type Database = {
       cleanup_expired_state: {
         Args: Record<string, never>;
         Returns: unknown;
->>>>>>> 66acf41 (4th commit)
       };
     };
     Enums: {

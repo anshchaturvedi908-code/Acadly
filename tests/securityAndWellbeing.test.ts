@@ -8,11 +8,7 @@ import {
   displayNameSchema,
   isHttpsUrl,
   isTrustedRedirectUri,
-<<<<<<< HEAD
-  isUuid,
-=======
   isValidUuid,
->>>>>>> 66acf41 (4th commit)
   passwordSchema,
   profileUpdateSchema,
   redactErrorForUser,
@@ -35,11 +31,7 @@ test('sanitizePlainText strips HTML tags and control characters while keeping ma
   assert.equal(sanitizePlainText(math, 100), 'sleep < 5 and stress > 4');
 });
 
-<<<<<<< HEAD
-test('isHttpsUrl only accepts https scheme URLs with public domains', () => {
-=======
 test('isHttpsUrl and avatarUrlSchema reject embedded userinfo, oversized URLs, and non-HTTPS schemes', () => {
->>>>>>> 66acf41 (4th commit)
   assert.equal(isHttpsUrl('https://cdn.example.com/avatar.png'), true);
   assert.equal(isHttpsUrl('https://user:pass@cdn.example.com/avatar.png'), false);
   assert.equal(isHttpsUrl('http://cdn.example.com/avatar.png'), false);

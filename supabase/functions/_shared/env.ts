@@ -102,24 +102,8 @@ export function getWellbeingEncryptionKey(): string {
 }
 
 export function getPreviousWellbeingEncryptionKey(): string | null {
-<<<<<<< HEAD
-  const value = Deno.env.get('WELLBEING_ENCRYPTION_KEY_PREV')?.trim();
-  return value && value.length > 0 ? value : null;
-}
-
-export function getAllowedCorsOrigins(): string[] {
-  const raw = Deno.env.get('ALLOWED_ORIGINS')?.trim();
-  if (!raw) {
-    return [];
-  }
-  return raw
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-=======
   const val = readDenoEnv('WELLBEING_ENCRYPTION_KEY_PREVIOUS');
   return val && val.length > 0 ? val : null;
->>>>>>> 66acf41 (4th commit)
 }
 
 export function getEdgeEnv(): SupabaseEnv & AiEnv {

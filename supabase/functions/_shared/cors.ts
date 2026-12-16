@@ -1,59 +1,9 @@
-<<<<<<< HEAD
-import { getAllowedCorsOrigins } from './env.ts';
-
-=======
->>>>>>> 66acf41 (4th commit)
 const BASE_CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   Vary: 'Origin',
 };
 
-<<<<<<< HEAD
-const LOCAL_DEV_ORIGIN_REGEX = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
-
-function isOriginAllowed(origin: string): boolean {
-  const configured = getAllowedCorsOrigins();
-  if (configured.length > 0) {
-    return configured.includes(origin);
-  }
-  // When ALLOWED_ORIGINS is unset, allow only local development origins for Expo Web
-  return LOCAL_DEV_ORIGIN_REGEX.test(origin);
-}
-
-export function buildCorsHeaders(req?: Request): Record<string, string> {
-  const origin = req?.headers.get('Origin')?.trim();
-  if (!origin) {
-    return { ...BASE_CORS_HEADERS };
-  }
-
-  if (!isOriginAllowed(origin)) {
-    return {
-      ...BASE_CORS_HEADERS,
-      Vary: 'Origin',
-    };
-  }
-
-  return {
-    ...BASE_CORS_HEADERS,
-    'Access-Control-Allow-Origin': origin,
-    Vary: 'Origin',
-  };
-}
-
-export function handleCorsPreflight(req: Request): Response {
-  const origin = req.headers.get('Origin')?.trim();
-  if (origin && !isOriginAllowed(origin)) {
-    return new Response(JSON.stringify({ error: 'Origin not allowed' }), {
-      status: 403,
-      headers: {
-        ...buildCorsHeaders(req),
-        'Content-Type': 'application/json; charset=utf-8',
-      },
-    });
-  }
-  return new Response('ok', { headers: buildCorsHeaders(req) });
-=======
 function resolveAllowedOrigin(req?: Request): string | null {
   const denoEnv = (
     globalThis as { Deno?: { env?: { get(key: string): string | undefined } } }
@@ -87,17 +37,13 @@ export function getCorsHeaders(req?: Request): Record<string, string> {
     return { ...BASE_CORS_HEADERS, 'Access-Control-Allow-Origin': origin };
   }
   return { ...BASE_CORS_HEADERS };
->>>>>>> 66acf41 (4th commit)
 }
 
 export const corsHeaders: Record<string, string> = {
   ...BASE_CORS_HEADERS,
 };
 
-<<<<<<< HEAD
-=======
 // Support standard RFC 4122/9562 UUID versions (v1-v8)
->>>>>>> 66acf41 (4th commit)
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -118,11 +64,7 @@ export function jsonResponse(
   return new Response(JSON.stringify(body), {
     status,
     headers: {
-<<<<<<< HEAD
-      ...buildCorsHeaders(req),
-=======
       ...getCorsHeaders(req),
->>>>>>> 66acf41 (4th commit)
       ...(extraHeaders ?? {}),
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',

@@ -42,16 +42,6 @@ async function parseErrorContext(
         ? responseLike.clone()
         : null;
 
-<<<<<<< HEAD
-    if (typeof reader.json === 'function') {
-      const payload = (await reader.json()) as { error?: unknown } | null;
-      if (payload && typeof payload.error === 'string' && payload.error.trim()) {
-        return {
-          message: payload.error.trim(),
-          status,
-          isJsonError: true,
-        };
-=======
     if (typeof jsonReader.json === 'function') {
       const payload = (await jsonReader.json()) as {
         error?: unknown;
@@ -78,7 +68,6 @@ async function parseErrorContext(
       const text = (await fallbackReader.text()).trim();
       if (text) {
         return { message: text.slice(0, 200), status };
->>>>>>> 66acf41 (4th commit)
       }
     }
   } catch {
