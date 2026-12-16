@@ -13,6 +13,7 @@ import {
   Screen,
   spacing,
   StatusBanner,
+  tabularNums,
   type ThemeColors,
   typography,
   useTheme,
@@ -126,25 +127,94 @@ export function FocusWhitelistScreen({ navigation }: Props) {
     }
   };
 
+  const enabledOptionalCount = OPTIONAL_APPS.filter((app) =>
+    selectedApps.includes(app.id),
+  ).length;
+
   return (
     <Screen>
-      <View style={styles.headerRow}>
-        <View style={styles.headerCopy}>
-          <Text style={styles.title} accessibilityRole="header">
+      {/* Obsidian Focus Whitelist Hero Card */}
+      <View style={styles.heroCard}>
+        <View style={styles.heroTopRow}>
+          <View
+            style={[
+              styles.heroStatusPill,
+              strictMode ? styles.heroStatusArmed : styles.heroStatusPaused,
+            ]}
+          >
+            <View
+              style={[
+                styles.heroDot,
+                strictMode ? styles.heroDotArmed : styles.heroDotPaused,
+              ]}
+            />
+            <Text
+              style={[
+                styles.heroStatusText,
+                strictMode
+                  ? styles.heroStatusTextArmed
+                  : styles.heroStatusTextPaused,
+              ]}
+            >
+              {strictMode ? 'Strict Shield Armed' : 'Strict Mode Paused'}
+            </Text>
+          </View>
+
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            onPress={goBackSafe}
+            scaleTo={0.95}
+            style={styles.heroBackPill}
+          >
+            <Text style={styles.heroBackText}>Back</Text>
+          </PressableScale>
+        </View>
+
+        <View style={styles.heroCopy}>
+          <Text style={styles.heroTitle} accessibilityRole="header">
             Allowed Apps
           </Text>
-          <Text style={styles.subtitle}>
-            Utilities enabled below remain reachable during active study timers.
+          <Text style={styles.heroSubtitle}>
+            Utilities enabled below stay reachable while your Focus Shield
+            blocks distractions.
           </Text>
         </View>
-        <Button label="Back" variant="ghost" onPress={goBackSafe} />
+
+        <View style={styles.heroBentoRow}>
+          <View style={styles.heroBentoItem}>
+            <Text style={styles.heroBentoLabel}>Policy</Text>
+            <Text
+              style={[
+                styles.heroBentoValue,
+                strictMode && styles.heroBentoAccent,
+              ]}
+            >
+              {strictMode ? 'Strict' : 'Relaxed'}
+            </Text>
+          </View>
+          <View style={styles.heroBentoDivider} />
+          <View style={styles.heroBentoItem}>
+            <Text style={styles.heroBentoLabel}>Essentials</Text>
+            <Text style={[styles.heroBentoValue, tabularNums]}>
+              {LOCKED_APPS.length}
+            </Text>
+          </View>
+          <View style={styles.heroBentoDivider} />
+          <View style={styles.heroBentoItem}>
+            <Text style={styles.heroBentoLabel}>Optional</Text>
+            <Text style={[styles.heroBentoAccent, tabularNums]}>
+              {enabledOptionalCount}/{OPTIONAL_APPS.length}
+            </Text>
+          </View>
+        </View>
       </View>
 
       {banner ? (
         <StatusBanner message={banner.message} tone={banner.tone} />
       ) : null}
 
-      <Text style={styles.sectionLabel}>Restriction Policy</Text>
+      <Text style={styles.sectionEyebrow}>RESTRICTION POLICY</Text>
       <View style={styles.card}>
         <PressableScale
           accessibilityRole="switch"
@@ -171,7 +241,7 @@ export function FocusWhitelistScreen({ navigation }: Props) {
         </PressableScale>
       </View>
 
-      <Text style={styles.sectionLabel}>Emergency Essentials</Text>
+      <Text style={styles.sectionEyebrow}>EMERGENCY ESSENTIALS</Text>
       <View style={styles.card}>
         {LOCKED_APPS.map((app, index) => (
           <View key={app.id}>
@@ -189,7 +259,7 @@ export function FocusWhitelistScreen({ navigation }: Props) {
         ))}
       </View>
 
-      <Text style={styles.sectionLabel}>Optional Utilities</Text>
+      <Text style={styles.sectionEyebrow}>OPTIONAL UTILITIES</Text>
       <View style={styles.card}>
         {OPTIONAL_APPS.map((app, index) => {
           const enabled = selectedApps.includes(app.id);
@@ -244,37 +314,131 @@ export function FocusWhitelistScreen({ navigation }: Props) {
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    headerRow: {
+    heroCard: {
+      backgroundColor: colors.timerCard,
+      borderWidth: 1,
+      borderColor: colors.timerCardBorder,
+      borderRadius: 22,
+      padding: spacing.lg,
+      marginBottom: spacing.lg,
+      gap: spacing.md,
+    },
+    heroTopRow: {
       flexDirection: 'row',
-      alignItems: 'flex-start',
+      alignItems: 'center',
       justifyContent: 'space-between',
       gap: spacing.sm,
-      marginBottom: spacing.xl,
     },
-    headerCopy: {
-      flex: 1,
-      gap: spacing.xs,
+    heroStatusPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 5,
     },
-    title: {
-      ...typography.title,
-      color: colors.text,
+    heroStatusArmed: {
+      backgroundColor: colors.videoTileSageBg,
+      borderColor: colors.videoTileSageBorder,
     },
-    subtitle: {
-      ...typography.body,
-      fontSize: 14,
-      color: colors.textSecondary,
+    heroStatusPaused: {
+      backgroundColor: colors.videoTileWarmBg,
+      borderColor: colors.videoTileWarmBorder,
     },
-    sectionLabel: {
-      ...typography.caption,
+    heroDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+    },
+    heroDotArmed: {
+      backgroundColor: colors.timerCardAccent,
+    },
+    heroDotPaused: {
+      backgroundColor: colors.videoTileAccentWarm,
+    },
+    heroStatusText: {
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    heroStatusTextArmed: {
+      color: colors.timerCardAccent,
+    },
+    heroStatusTextPaused: {
+      color: colors.videoTileAccentWarm,
+    },
+    heroBackPill: {
+      minHeight: 34,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+      backgroundColor: colors.videoTileStatusBg,
+      borderWidth: 1,
+      borderColor: colors.videoTileStatusBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    heroBackText: {
+      fontSize: 12,
       fontWeight: '600',
+      color: colors.timerCardText,
+    },
+    heroCopy: {
+      gap: 4,
+    },
+    heroTitle: {
+      ...typography.title,
+      fontSize: 23,
+      color: colors.timerCardText,
+    },
+    heroSubtitle: {
+      fontSize: 13,
+      lineHeight: 19,
+      color: colors.timerCardLabel,
+    },
+    heroBentoRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderTopWidth: 1,
+      borderTopColor: colors.timerCardBorder,
+      paddingTop: spacing.md,
+    },
+    heroBentoItem: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 2,
+    },
+    heroBentoDivider: {
+      width: 1,
+      height: 26,
+      backgroundColor: colors.timerCardBorder,
+    },
+    heroBentoLabel: {
+      fontSize: 11,
+      fontWeight: '500',
+      color: colors.timerCardLabel,
+    },
+    heroBentoValue: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.timerCardText,
+    },
+    heroBentoAccent: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
+    },
+    sectionEyebrow: {
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
+      letterSpacing: 0.9,
       color: colors.textSecondary,
-      letterSpacing: 0.4,
       marginBottom: spacing.sm,
-      marginLeft: spacing.xs,
+      paddingHorizontal: spacing.xs,
     },
     card: {
       ...hairline.card(colors),
-      marginBottom: spacing.xl,
+      marginBottom: spacing.lg,
       overflow: 'hidden',
     },
     hairline: {
@@ -291,17 +455,17 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.surfaceMuted,
     },
     lockedBadge: {
-      backgroundColor: colors.surface,
+      backgroundColor: colors.primarySoft,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.primaryBorder,
       borderRadius: radii.pill,
       paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.xs,
+      paddingVertical: 3,
     },
     lockedBadgeText: {
       fontSize: 11,
-      fontWeight: '600',
-      color: colors.textSecondary,
+      fontWeight: '700',
+      color: colors.primaryText,
     },
     toggleRow: {
       minHeight: 60,

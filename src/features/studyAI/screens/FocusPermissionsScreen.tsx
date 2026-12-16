@@ -89,6 +89,7 @@ function PermissionStepRow({
             accessibilityRole="button"
             accessibilityLabel={actionLabel}
             onPress={onAction}
+            scaleTo={0.96}
             style={styles.actionPill}
           >
             <Text style={styles.actionPillText}>{actionLabel}</Text>
@@ -177,40 +178,113 @@ export function FocusPermissionsScreen({ navigation }: Props) {
 
   const isAndroid = Platform.OS === 'android';
   const notificationsGranted = status.notificationsGranted ?? true;
-  const allGranted = isAndroid
-    ? status.usageStatsGranted && status.overlayGranted && notificationsGranted
-    : status.familyControlsAuthorized;
+  const totalSteps = isAndroid ? 3 : 1;
+  const grantedCount = isAndroid
+    ? [
+        status.usageStatsGranted,
+        status.overlayGranted,
+        notificationsGranted,
+      ].filter(Boolean).length
+    : status.familyControlsAuthorized
+      ? 1
+      : 0;
+  const allGranted = grantedCount === totalSteps;
+  const readinessPct = Math.round((grantedCount / totalSteps) * 100);
 
   return (
     <Screen>
-      <View style={styles.headerRow}>
-        <View style={styles.headerCopy}>
-          <Text style={styles.title} accessibilityRole="header">
+      {/* Obsidian Focus Shield Readiness Hero Card */}
+      <View style={styles.heroCard}>
+        <View style={styles.heroTopRow}>
+          <View
+            style={[
+              styles.heroStatusPill,
+              allGranted ? styles.heroStatusReady : styles.heroStatusPending,
+            ]}
+          >
+            <View
+              style={[
+                styles.heroDot,
+                allGranted ? styles.heroDotReady : styles.heroDotPending,
+              ]}
+            />
+            <Text
+              style={[
+                styles.heroStatusText,
+                allGranted
+                  ? styles.heroStatusTextReady
+                  : styles.heroStatusTextPending,
+              ]}
+            >
+              {allGranted ? 'Shield Ready' : 'Setup Needed'}
+            </Text>
+          </View>
+
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            onPress={goBackSafe}
+            scaleTo={0.95}
+            style={styles.heroBackPill}
+          >
+            <Text style={styles.heroBackText}>Back</Text>
+          </PressableScale>
+        </View>
+
+        <View style={styles.heroCopy}>
+          <Text style={styles.heroTitle} accessibilityRole="header">
             Focus Permissions
           </Text>
-          <Text style={styles.subtitle}>
-            Required only during active study timers. Screen content and
-            keystrokes are never read.
+          <Text style={styles.heroSubtitle}>
+            Active only during live focus timers. Screen content and keystrokes
+            are never read.
           </Text>
         </View>
-        <Button label="Back" variant="ghost" onPress={goBackSafe} />
+
+        <View style={styles.heroProgressWrap}>
+          <View style={styles.heroProgressRow}>
+            <Text style={styles.heroProgressLabel}>
+              {isAndroid ? 'Android Shield Setup' : 'Screen Time Setup'}
+            </Text>
+            <Text style={[styles.heroProgressPct, tabularNums]}>
+              {grantedCount}/{totalSteps} · {readinessPct}%
+            </Text>
+          </View>
+          <View style={styles.heroProgressTrack}>
+            <View
+              style={[
+                styles.heroProgressFill,
+                { width: `${readinessPct}%` },
+                !allGranted && styles.heroProgressFillWarm,
+              ]}
+            />
+          </View>
+        </View>
       </View>
 
       {!isNativeFocusBridgeAvailable ? (
         <View style={styles.noticeCard}>
-          <Text style={styles.noticeTitle}>Development Preview Mode</Text>
-          <Text style={styles.noticeText}>
-            Native Focus Shield checks activate automatically in a compiled
-            mobile build.
-          </Text>
+          <View style={styles.noticeDot} />
+          <View style={styles.noticeCopy}>
+            <Text style={styles.noticeTitle}>Development Preview Mode</Text>
+            <Text style={styles.noticeText}>
+              Native Focus Shield checks activate automatically in a compiled
+              mobile build.
+            </Text>
+          </View>
         </View>
       ) : null}
 
       {error ? <StatusBanner message={error} tone="error" /> : null}
 
-      <Text style={styles.sectionLabel}>
-        {isAndroid ? 'Android Checklist' : 'Apple Screen Time Checklist'}
-      </Text>
+      <View style={styles.sectionHeaderRow}>
+        <Text style={styles.sectionEyebrow}>
+          {isAndroid ? 'ANDROID CHECKLIST' : 'APPLE SCREEN TIME CHECKLIST'}
+        </Text>
+        <Text style={[styles.sectionMeta, tabularNums]}>
+          {grantedCount}/{totalSteps} granted
+        </Text>
+      </View>
 
       <View style={styles.checklistCard}>
         {isAndroid ? (
@@ -276,33 +350,139 @@ export function FocusPermissionsScreen({ navigation }: Props) {
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    headerRow: {
+    heroCard: {
+      backgroundColor: colors.timerCard,
+      borderWidth: 1,
+      borderColor: colors.timerCardBorder,
+      borderRadius: 22,
+      padding: spacing.lg,
+      marginBottom: spacing.lg,
+      gap: spacing.md,
+    },
+    heroTopRow: {
       flexDirection: 'row',
-      alignItems: 'flex-start',
+      alignItems: 'center',
       justifyContent: 'space-between',
       gap: spacing.sm,
-      marginBottom: spacing.xl,
     },
-    headerCopy: {
-      flex: 1,
+    heroStatusPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 5,
+    },
+    heroStatusReady: {
+      backgroundColor: colors.videoTileSageBg,
+      borderColor: colors.videoTileSageBorder,
+    },
+    heroStatusPending: {
+      backgroundColor: colors.videoTileWarmBg,
+      borderColor: colors.videoTileWarmBorder,
+    },
+    heroDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+    },
+    heroDotReady: {
+      backgroundColor: colors.timerCardAccent,
+    },
+    heroDotPending: {
+      backgroundColor: colors.videoTileAccentWarm,
+    },
+    heroStatusText: {
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    heroStatusTextReady: {
+      color: colors.timerCardAccent,
+    },
+    heroStatusTextPending: {
+      color: colors.videoTileAccentWarm,
+    },
+    heroBackPill: {
+      minHeight: 34,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+      backgroundColor: colors.videoTileStatusBg,
+      borderWidth: 1,
+      borderColor: colors.videoTileStatusBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    heroBackText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.timerCardText,
+    },
+    heroCopy: {
+      gap: 4,
+    },
+    heroTitle: {
+      ...typography.title,
+      fontSize: 23,
+      color: colors.timerCardText,
+    },
+    heroSubtitle: {
+      fontSize: 13,
+      lineHeight: 19,
+      color: colors.timerCardLabel,
+    },
+    heroProgressWrap: {
+      borderTopWidth: 1,
+      borderTopColor: colors.timerCardBorder,
+      paddingTop: spacing.md,
       gap: spacing.xs,
     },
-    title: {
-      ...typography.title,
-      color: colors.text,
+    heroProgressRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
     },
-    subtitle: {
-      ...typography.body,
-      fontSize: 14,
-      color: colors.textSecondary,
+    heroProgressLabel: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.timerCardLabel,
+    },
+    heroProgressPct: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
+    },
+    heroProgressTrack: {
+      height: 6,
+      borderRadius: radii.pill,
+      backgroundColor: colors.timerCardBorder,
+      overflow: 'hidden',
+    },
+    heroProgressFill: {
+      height: '100%',
+      borderRadius: radii.pill,
+      backgroundColor: colors.timerCardAccent,
+    },
+    heroProgressFillWarm: {
+      backgroundColor: colors.videoTileAccentWarm,
     },
     noticeCard: {
-      backgroundColor: colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: radii.md,
+      ...hairline.mutedCard(colors),
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.sm,
       padding: spacing.md,
       marginBottom: spacing.lg,
+    },
+    noticeDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+      backgroundColor: colors.primaryText,
+      marginTop: 5,
+    },
+    noticeCopy: {
+      flex: 1,
       gap: 2,
     },
     noticeTitle: {
@@ -314,17 +494,27 @@ const createStyles = (colors: ThemeColors) =>
       color: colors.textSecondary,
       fontWeight: '400',
     },
-    sectionLabel: {
-      ...typography.caption,
-      fontWeight: '600',
-      color: colors.textSecondary,
-      letterSpacing: 0.4,
+    sectionHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
       marginBottom: spacing.sm,
-      marginLeft: spacing.xs,
+      paddingHorizontal: spacing.xs,
+    },
+    sectionEyebrow: {
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
+      letterSpacing: 0.9,
+      color: colors.textSecondary,
+    },
+    sectionMeta: {
+      ...typography.caption,
+      color: colors.textMuted,
     },
     checklistCard: {
       ...hairline.card(colors),
-      marginBottom: spacing.xl,
+      marginBottom: spacing.lg,
       overflow: 'hidden',
     },
     hairline: {
@@ -342,8 +532,8 @@ const createStyles = (colors: ThemeColors) =>
     stepIndex: {
       width: 28,
       height: 28,
-      borderRadius: 14,
-      backgroundColor: colors.surfaceMuted,
+      borderRadius: radii.sm,
+      backgroundColor: colors.background,
       borderWidth: 1,
       borderColor: colors.border,
       alignItems: 'center',
@@ -394,7 +584,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     statusBadgeText: {
       fontSize: 11,
-      fontWeight: '600',
+      fontWeight: '700',
     },
     badgeTextGranted: {
       color: colors.successText,
@@ -413,16 +603,16 @@ const createStyles = (colors: ThemeColors) =>
       alignItems: 'flex-start',
     },
     actionPill: {
-      minHeight: 44,
+      minHeight: 40,
       paddingHorizontal: spacing.lg,
-      borderRadius: radii.md,
+      borderRadius: radii.pill,
       backgroundColor: colors.primary,
       alignItems: 'center',
       justifyContent: 'center',
     },
     actionPillText: {
       fontSize: 13,
-      fontWeight: '600',
+      fontWeight: '700',
       color: colors.onPrimary,
     },
     actions: {
