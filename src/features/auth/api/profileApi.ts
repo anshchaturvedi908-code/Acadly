@@ -7,20 +7,14 @@ import {
   supabase,
 } from '@shared/api';
 import {
-<<<<<<< HEAD
-  isUuid,
-=======
   isHttpsUrl,
   isValidUuid,
->>>>>>> 66acf41 (4th commit)
   profileUpdateSchema,
   type ProfileUpdateInput,
   redactErrorForUser,
   type StudyNiche,
 } from '@shared/security';
 
-<<<<<<< HEAD
-=======
 const AVATAR_BUCKET = 'avatars';
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024; // 5 MB (matches avatars bucket limit)
 
@@ -189,7 +183,6 @@ async function updateStoredAvatarUrl(
 const MY_PROFILE_COLUMNS =
   'id, display_name, study_niche, avatar_url, created_at, updated_at' as const;
 
->>>>>>> 66acf41 (4th commit)
 const PUBLIC_PROFILE_COLUMNS =
   'id, display_name, study_niche, avatar_url' as const;
 
@@ -235,21 +228,9 @@ export async function upsertMyProfile(
 
   const { error } = await supabase
     .from('profiles')
-<<<<<<< HEAD
-    .upsert(
-      {
-        id: userId,
-        display_name: parsed.display_name,
-        study_niche: parsed.study_niche,
-        avatar_url: parsed.avatar_url ?? null,
-      },
-      { onConflict: 'id' },
-    );
-=======
     .upsert(payload, { onConflict: 'id' })
     .select(MY_PROFILE_COLUMNS)
     .single();
->>>>>>> 66acf41 (4th commit)
 
   if (error) {
     throw error;
