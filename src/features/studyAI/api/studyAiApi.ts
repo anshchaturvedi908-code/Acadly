@@ -2,11 +2,7 @@ import * as Crypto from 'expo-crypto';
 import * as FileSystem from 'expo-file-system';
 
 import { EdgeFunctionError, invokeEdgeFunction, supabase } from '@shared/api';
-<<<<<<< HEAD
-import { isUuid } from '@shared/security';
-=======
 import { isValidUuid } from '@shared/security';
->>>>>>> 66acf41 (4th commit)
 
 import type {
   AskStudyTutorResponse,
@@ -32,18 +28,7 @@ const SESSION_SUMMARY_COLUMNS =
   'id, title, study_niche, duration_minutes, subject_topic, source_type, source_file_name, status, started_at, ends_at, completed_at, quiz_score, weak_areas, created_at' as const;
 
 const DEFAULT_WHITELIST = ['phone', 'messages', 'calculator', 'emergency'];
-<<<<<<< HEAD
-const ALLOWED_WHITELIST_IDS = new Set([
-  'phone',
-  'messages',
-  'calculator',
-  'emergency',
-  'clock',
-]);
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-=======
 const MAX_UPLOAD_BYTES = MAX_STUDY_UPLOAD_BYTES;
->>>>>>> 66acf41 (4th commit)
 
 function base64ToUint8Array(base64: string): Uint8Array {
   const clean = base64.replace(/[^A-Za-z0-9+/=]/g, '');
@@ -209,16 +194,6 @@ export async function createTutorDocumentSession(
 
 export async function abandonStudySession(
   sessionId: string,
-<<<<<<< HEAD
-  _userId: string,
-): Promise<void> {
-  if (!isUuid(sessionId)) {
-    throw new EdgeFunctionError('Invalid study session ID.', 400, true);
-  }
-
-  const { error } = await supabase.rpc('abandon_study_session', {
-    p_session_id: sessionId.trim(),
-=======
   _userId?: string,
 ): Promise<void> {
   if (!isValidUuid(sessionId)) {
@@ -243,7 +218,6 @@ export async function finishStudySessionTimer(
 
   const { error } = await supabase.rpc('finish_study_session_timer', {
     p_session_id: sessionId,
->>>>>>> 66acf41 (4th commit)
   });
 
   if (error) {
@@ -272,11 +246,7 @@ export async function fetchStudySessions(
 export async function fetchStudySessionById(
   sessionId: string,
 ): Promise<StudySessionSummary | null> {
-<<<<<<< HEAD
-  if (!isUuid(sessionId)) {
-=======
   if (!isValidUuid(sessionId)) {
->>>>>>> 66acf41 (4th commit)
     return null;
   }
 

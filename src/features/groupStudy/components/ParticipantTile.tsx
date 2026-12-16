@@ -181,30 +181,39 @@ export const ParticipantTile = React.memo(function ParticipantTile({
         />
       ) : (
         <View style={styles.avatarContainer}>
-          {safeAvatarUrl ? (
-            <Image
-              source={{ uri: safeAvatarUrl }}
-              style={styles.avatarImage}
-              onError={() => setAvatarFailed(true)}
-              accessibilityLabel={`${item.displayName} avatar`}
-            />
-          ) : (
-            <View
-              style={[
-                styles.avatarFallback,
-                warmTone ? styles.monogramAmber : styles.monogramSage,
-              ]}
-            >
-              <Text
+          <View
+            style={[
+              styles.avatarHalo,
+              item.isSpeaking && styles.avatarHaloSpeaking,
+            ]}
+          >
+            {safeAvatarUrl ? (
+              <Image
+                source={{ uri: safeAvatarUrl }}
+                style={styles.avatarImage}
+                onError={() => setAvatarFailed(true)}
+                accessibilityLabel={`${item.displayName} avatar`}
+              />
+            ) : (
+              <View
                 style={[
-                  styles.avatarInitials,
-                  warmTone ? styles.monogramAmberText : styles.monogramSageText,
+                  styles.avatarFallback,
+                  warmTone ? styles.monogramAmber : styles.monogramSage,
                 ]}
               >
-                {getInitials(item.displayName)}
-              </Text>
-            </View>
-          )}
+                <Text
+                  style={[
+                    styles.avatarInitials,
+                    warmTone
+                      ? styles.monogramAmberText
+                      : styles.monogramSageText,
+                  ]}
+                >
+                  {getInitials(item.displayName)}
+                </Text>
+              </View>
+            )}
+          </View>
           {statusText ? (
             <View style={styles.pausedBadge}>
               <Text style={styles.pausedLabel}>{statusText}</Text>
@@ -213,13 +222,46 @@ export const ParticipantTile = React.memo(function ParticipantTile({
         </View>
       )}
 
-      {item.isSpeaking ? (
-        <View style={styles.speakingTag}>
-          <View style={styles.speakingDot} />
-          <Text style={styles.speakingText}>Speaking</Text>
-        </View>
+      {/* Top-Left Desk Status Tag */}
+      <View
+        style={[
+          styles.deskStatusTag,
+          item.isSpeaking && styles.deskStatusTagSpeaking,
+        ]}
+      >
+        <View
+          style={[
+            styles.statusDot,
+            item.isSpeaking
+              ? styles.statusDotSpeaking
+              : styles.statusDotFocusing,
+          ]}
+        />
+        <Text
+          style={[
+            styles.statusTagText,
+            item.isSpeaking && styles.statusTagTextSpeaking,
+          ]}
+        >
+          {item.isSpeaking ? 'Speaking' : 'Focusing'}
+        </Text>
+      </View>
+
+      {/* Top-Right Discreet Vote Pill */}
+      {!item.isLocal && onRequestVoteRemove ? (
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={`Vote to remove ${item.displayName}`}
+          hitSlop={8}
+          onPress={() => onRequestVoteRemove(item.key, item.displayName)}
+          scaleTo={0.94}
+          style={styles.votePill}
+        >
+          <Text style={styles.voteButtonText}>Vote</Text>
+        </PressableScale>
       ) : null}
 
+      {/* Bottom Name & Media Capsule */}
       <View style={styles.overlayBottom}>
         <View style={styles.namePill}>
           <Text
@@ -242,19 +284,6 @@ export const ParticipantTile = React.memo(function ParticipantTile({
             />
           </View>
         </View>
-
-        {!item.isLocal && onRequestVoteRemove ? (
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel={`Vote to remove ${item.displayName}`}
-            hitSlop={8}
-            onPress={() => onRequestVoteRemove(item.key, item.displayName)}
-            scaleTo={0.94}
-            style={styles.votePill}
-          >
-            <Text style={styles.voteButtonText}>Vote</Text>
-          </PressableScale>
-        ) : null}
       </View>
     </View>
   );
@@ -275,7 +304,7 @@ const createStyles = (colors: ThemeColors) =>
       minHeight: 196,
     },
     tileSpeaking: {
-      borderColor: colors.primaryText,
+      borderColor: colors.videoTileSpeaking,
       borderWidth: 2,
     },
     videoSurface: {
@@ -287,6 +316,16 @@ const createStyles = (colors: ThemeColors) =>
       justifyContent: 'center',
       padding: spacing.md,
       gap: spacing.sm,
+    },
+    avatarHalo: {
+      padding: 4,
+      borderRadius: 42,
+      borderWidth: 1.5,
+      borderColor: 'transparent',
+    },
+    avatarHaloSpeaking: {
+      borderColor: colors.videoTileSageBorder,
+      backgroundColor: colors.videoTileSageBg,
     },
     avatarImage: {
       width: 68,
@@ -335,7 +374,7 @@ const createStyles = (colors: ThemeColors) =>
       fontWeight: '500',
       color: colors.videoTilePaused,
     },
-    speakingTag: {
+    deskStatusTag: {
       position: 'absolute',
       top: spacing.sm,
       left: spacing.sm,
@@ -345,20 +384,52 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.videoTileOverlay,
       borderRadius: radii.pill,
       borderWidth: 1,
-      borderColor: colors.videoTileSageBorder,
+      borderColor: colors.videoTileStatusBorder,
       paddingHorizontal: spacing.sm,
-      paddingVertical: 3,
+      paddingVertical: 4,
     },
-    speakingDot: {
+    deskStatusTagSpeaking: {
+      backgroundColor: colors.videoTileOverlay,
+      borderColor: colors.videoTileSageBorder,
+    },
+    statusDot: {
       width: 6,
       height: 6,
       borderRadius: 3,
+    },
+    statusDotFocusing: {
+      backgroundColor: colors.videoTilePaused,
+    },
+    statusDotSpeaking: {
       backgroundColor: colors.timerCardAccent,
     },
-    speakingText: {
+    statusTagText: {
       fontSize: 10,
       fontWeight: '600',
-      color: colors.timerCardText,
+      color: colors.videoTilePaused,
+    },
+    statusTagTextSpeaking: {
+      color: colors.timerCardAccent,
+      fontWeight: '700',
+    },
+    votePill: {
+      position: 'absolute',
+      top: spacing.sm,
+      right: spacing.sm,
+      minHeight: 26,
+      minWidth: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.videoTileOverlay,
+      borderWidth: 1,
+      borderColor: colors.videoTileVoteBorder,
+      paddingHorizontal: spacing.sm,
+      borderRadius: radii.pill,
+    },
+    voteButtonText: {
+      fontSize: 10,
+      fontWeight: '700',
+      color: colors.videoTileAlertText,
     },
     overlayBottom: {
       position: 'absolute',
@@ -367,8 +438,6 @@ const createStyles = (colors: ThemeColors) =>
       bottom: spacing.sm,
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: spacing.xs,
     },
     namePill: {
       flexShrink: 1,
@@ -392,21 +461,5 @@ const createStyles = (colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
-    },
-    votePill: {
-      minHeight: 32,
-      minWidth: 46,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: colors.videoTileStatusBg,
-      borderWidth: 1,
-      borderColor: colors.videoTileVoteBorder,
-      paddingHorizontal: spacing.sm,
-      borderRadius: radii.pill,
-    },
-    voteButtonText: {
-      fontSize: 11,
-      fontWeight: '600',
-      color: colors.videoTileAlertText,
     },
   });
