@@ -6,6 +6,7 @@ import { useIsOffline } from '@shared/api';
 import { redactErrorForUser, signInSchema } from '@shared/security';
 import {
   Button,
+  hairline,
   Input,
   Screen,
   spacing,
@@ -86,12 +87,12 @@ export function SignInScreen({ navigation }: Props) {
     <Screen>
       <AuthHeader
         title="Sign in to your studio"
-        subtitle="Enter your email and password to join study rooms, focus timers, and check-ins."
+        subtitle="Jump back into focus timers, live study tables, and daily wellbeing logs."
       />
 
       {bannerError ? <StatusBanner message={bannerError} tone="error" /> : null}
 
-      <View style={styles.form}>
+      <View style={styles.formCard}>
         <Input
           label="Email"
           value={email}
@@ -127,7 +128,7 @@ export function SignInScreen({ navigation }: Props) {
           <Pressable
             accessibilityRole="button"
             disabled={submitting}
-            hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             onPress={() => navigation.navigate('ForgotPassword')}
           >
             <Text style={styles.forgotText}>Forgot password?</Text>
@@ -144,29 +145,29 @@ export function SignInScreen({ navigation }: Props) {
         <OAuthButtons disabled={submitting} onError={setBannerError} />
       </View>
 
-      <View style={styles.footer}>
+      <View style={styles.footerCard}>
         <Text style={styles.footerText}>New to StudySync?</Text>
         <Pressable
           accessibilityRole="button"
           disabled={submitting}
-          hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           onPress={() => navigation.navigate('SignUp')}
         >
           <Text style={styles.footerLink}>Create an account</Text>
         </Pressable>
       </View>
 
-      <View style={styles.themeBlock}>
-        <ThemeToggleBar compact />
-      </View>
+      <ThemeToggleBar compact />
     </Screen>
   );
 }
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    form: {
-      gap: spacing.xs,
+    formCard: {
+      ...hairline.card(colors),
+      padding: spacing.lg,
+      marginBottom: spacing.md,
     },
     passwordInput: {
       marginBottom: spacing.sm,
@@ -177,15 +178,18 @@ const createStyles = (colors: ThemeColors) =>
     },
     forgotText: {
       ...typography.caption,
-      fontWeight: '600',
+      fontWeight: '700',
       color: colors.primaryText,
     },
-    footer: {
+    footerCard: {
+      ...hairline.card(colors),
       flexDirection: 'row',
       justifyContent: 'center',
       alignItems: 'center',
       gap: spacing.xs,
-      marginTop: spacing.xl,
+      paddingVertical: spacing.md,
+      paddingHorizontal: spacing.lg,
+      marginBottom: spacing.md,
     },
     footerText: {
       ...typography.body,
@@ -195,9 +199,7 @@ const createStyles = (colors: ThemeColors) =>
     footerLink: {
       ...typography.label,
       fontSize: 14,
+      fontWeight: '700',
       color: colors.primaryText,
-    },
-    themeBlock: {
-      marginTop: spacing.xl,
     },
   });
