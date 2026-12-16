@@ -493,13 +493,17 @@ export function StudyAIScreen({ navigation }: Props) {
             <Text style={[styles.sectionMeta, tabularNums]}>
               {durationMinutes ? `${durationMinutes} min target` : '5–180 min'}
             </Text>
-          <VoiceTutorCard
-            userId={userId}
-            aiTutorName={profile?.ai_tutor_name ?? 'Anti-Gravity'}
-            isOffline={isOffline}
-            tutorBusy={tutor.sending || tutor.attachingDocument}
-            askQuestion={tutor.sendVoicePrompt}
-          />
+          </View>
+
+          <View style={styles.voiceTutorWrap}>
+            <VoiceTutorCard
+              userId={userId}
+              aiTutorName={profile?.ai_tutor_name ?? 'Anti-Gravity'}
+              isOffline={isOffline}
+              tutorBusy={tutor.sending || tutor.attachingDocument}
+              askQuestion={tutor.sendVoicePrompt}
+            />
+          </View>
 
           {/* Step 1: Study Material */}
           <View style={styles.stepHeader}>
@@ -1064,6 +1068,36 @@ const createStyles = (colors: ThemeColors) =>
     sectionMeta: {
       ...typography.caption,
       color: colors.textMuted,
+    },
+    voiceTutorWrap: {
+      marginBottom: spacing.md,
+    },
+    stepHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      marginBottom: spacing.sm,
+      paddingHorizontal: spacing.xs,
+    },
+    stepPill: {
+      minWidth: 32,
+      height: 32,
+      borderRadius: radii.pill,
+      backgroundColor: colors.primarySoft,
+      borderWidth: 1,
+      borderColor: colors.primaryBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    stepPillText: {
+      ...typography.caption,
+      color: colors.primaryText,
+      fontWeight: '700',
+    },
+    stepTitle: {
+      ...typography.subheading,
+      fontSize: 15,
+      color: colors.text,
     },
     composerCard: {
       ...hairline.card(colors),

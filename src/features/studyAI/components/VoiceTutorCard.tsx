@@ -297,9 +297,11 @@ export function VoiceTutorCard({
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     card: {
-      ...hairline.card(colors),
+      backgroundColor: colors.timerCard,
+      borderWidth: 1,
+      borderColor: colors.timerCardBorder,
+      borderRadius: 22,
       padding: spacing.lg,
-      marginBottom: spacing.xl,
       gap: spacing.md,
     },
     header: {
@@ -314,13 +316,13 @@ const createStyles = (colors: ThemeColors) =>
     },
     eyebrow: {
       ...typography.caption,
-      color: colors.primaryText,
+      color: colors.timerCardAccent,
       fontWeight: '700',
       letterSpacing: 0.8,
     },
     title: {
       ...typography.subheading,
-      color: colors.text,
+      color: colors.timerCardText,
       fontSize: 16,
     },
     editButton: {
@@ -329,17 +331,17 @@ const createStyles = (colors: ThemeColors) =>
       paddingHorizontal: spacing.md,
       borderRadius: radii.pill,
       borderWidth: 1,
-      borderColor: colors.primaryBorder,
-      backgroundColor: colors.primarySoft,
+      borderColor: colors.videoTileSageBorder,
+      backgroundColor: colors.videoTileSageBg,
     },
     editButtonText: {
       ...typography.caption,
-      color: colors.primaryText,
+      color: colors.timerCardAccent,
       fontWeight: '700',
     },
     wakePhrase: {
       ...typography.body,
-      color: colors.textSecondary,
+      color: colors.timerCardLabel,
     },
     statusRow: {
       flexDirection: 'row',
@@ -352,7 +354,7 @@ const createStyles = (colors: ThemeColors) =>
       borderRadius: 5,
     },
     statusDotActive: {
-      backgroundColor: colors.success,
+      backgroundColor: colors.timerCardAccent,
     },
     statusDotSpeaking: {
       backgroundColor: colors.accent,
@@ -362,7 +364,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     statusText: {
       ...typography.caption,
-      color: colors.text,
+      color: colors.timerCardText,
       fontWeight: '600',
     },
     toggle: {
@@ -375,8 +377,8 @@ const createStyles = (colors: ThemeColors) =>
       borderWidth: 1,
     },
     toggleActive: {
-      backgroundColor: colors.primarySoft,
-      borderColor: colors.primaryBorder,
+      backgroundColor: colors.videoTileSageBg,
+      borderColor: colors.videoTileSageBorder,
     },
     toggleIdle: {
       backgroundColor: colors.primary,
@@ -389,14 +391,14 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.onPrimary,
     },
     toggleThumbActive: {
-      backgroundColor: colors.primaryText,
+      backgroundColor: colors.timerCardAccent,
     },
     toggleText: {
       ...typography.label,
       color: colors.onPrimary,
     },
     toggleTextActive: {
-      color: colors.primaryText,
+      color: colors.timerCardAccent,
     },
     disabled: {
       opacity: 0.56,
@@ -408,43 +410,45 @@ const createStyles = (colors: ThemeColors) =>
     transcriptCard: {
       padding: spacing.md,
       borderRadius: radii.md,
-      backgroundColor: colors.surfaceMuted,
+      backgroundColor: colors.videoTileStatusBg,
+      borderWidth: 1,
+      borderColor: colors.videoTileStatusBorder,
       gap: spacing.xs,
     },
     transcriptLabel: {
       ...typography.caption,
-      color: colors.textSecondary,
+      color: colors.timerCardLabel,
       fontWeight: '700',
     },
     transcriptText: {
       ...typography.body,
-      color: colors.text,
+      color: colors.timerCardText,
     },
     turnCard: {
       padding: spacing.md,
       borderRadius: radii.md,
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.videoTileSageBg,
       borderWidth: 1,
-      borderColor: colors.primaryBorder,
+      borderColor: colors.videoTileSageBorder,
       gap: spacing.xs,
     },
     turnLabel: {
       ...typography.caption,
-      color: colors.primaryText,
+      color: colors.timerCardAccent,
       fontWeight: '700',
     },
     turnQuestion: {
       ...typography.body,
-      color: colors.text,
+      color: colors.timerCardText,
       marginBottom: spacing.sm,
     },
     turnReply: {
       ...typography.body,
-      color: colors.text,
+      color: colors.timerCardText,
     },
     threadHint: {
       ...typography.caption,
-      color: colors.textSecondary,
+      color: colors.timerCardLabel,
       marginTop: spacing.xs,
     },
     savedNotice: {
@@ -467,16 +471,17 @@ const createStyles = (colors: ThemeColors) =>
     modalCard: {
       ...hairline.card(colors),
       padding: spacing.xl,
-      backgroundColor: colors.background,
+      backgroundColor: colors.timerCard,
+      borderColor: colors.timerCardBorder,
       gap: spacing.md,
     },
     modalTitle: {
       ...typography.heading,
-      color: colors.text,
+      color: colors.timerCardText,
     },
     modalBody: {
       ...typography.body,
-      color: colors.textSecondary,
+      color: colors.timerCardLabel,
     },
     modalActions: {
       flexDirection: 'row',
