@@ -3,15 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { queryKeys } from '@shared/api';
-<<<<<<< HEAD
-import { isUuid } from '@shared/security';
-=======
 import {
   isValidUuid,
   redactErrorForUser,
   sanitizePlainText,
 } from '@shared/security';
->>>>>>> 66acf41 (4th commit)
 
 import {
   abandonStudySession,
@@ -54,7 +50,7 @@ export function useStudySession(sessionId: string) {
   return useQuery({
     queryKey: queryKeys.studyAI.session(sessionId),
     queryFn: () => fetchStudySessionById(sessionId),
-    enabled: isUuid(sessionId),
+    enabled: isValidUuid(sessionId),
   });
 }
 
@@ -112,13 +108,8 @@ export function usePostSessionQuiz(sessionId: string) {
   return useQuery({
     queryKey: queryKeys.studyAI.quiz(sessionId),
     queryFn: () => generatePostSessionQuiz(sessionId),
-<<<<<<< HEAD
-    enabled: isUuid(sessionId),
+    enabled: isValidUuid(sessionId),
     staleTime: Infinity,
-=======
-    enabled: Boolean(sessionId),
-    staleTime: 60_000,
->>>>>>> 66acf41 (4th commit)
   });
 }
 
@@ -459,6 +450,41 @@ export function useStudyTutorController({
     prompt,
   ]);
 
+  const sendVoicePrompt = useCallback(
+    async (voicePrompt: string) => {
+      const trimmed = sanitizePlainText(voicePrompt, 4000);
+      if (!trimmed) {
+        throw new Error('Voice question is empty.');
+      }
+      if (
+        isOffline ||
+        sendingRef.current ||
+        isSending ||
+        attachingRef.current ||
+        isAttachingDocument
+      ) {
+        throw new Error('The Study AI Tutor is not ready for a voice question.');
+      }
+
+      sendingRef.current = true;
+      try {
+        return await askMutateAsync({
+          prompt: trimmed,
+          target: activeTarget,
+        });
+      } finally {
+        sendingRef.current = false;
+      }
+    },
+    [
+      activeTarget,
+      askMutateAsync,
+      isAttachingDocument,
+      isOffline,
+      isSending,
+    ],
+  );
+
   const historyErrorMessage = historyQuery.isError
     ? redactErrorForUser(historyQuery.error)
     : null;
@@ -484,6 +510,7 @@ export function useStudyTutorController({
     clearAttachedDocument: startNewTopic,
     startNewTopic,
     sendPrompt,
+    sendVoicePrompt,
   };
 }
 

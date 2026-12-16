@@ -5,6 +5,7 @@ export type ProfileRow = {
   display_name: string | null;
   study_niche: StudyNiche | null;
   avatar_url: string | null;
+  ai_tutor_name: string;
   created_at: string;
   updated_at: string;
 };
@@ -200,11 +201,13 @@ export type Database = {
           display_name?: string | null;
           study_niche?: StudyNiche | null;
           avatar_url?: string | null;
+          ai_tutor_name?: string;
         };
         Update: {
           display_name?: string | null;
           study_niche?: StudyNiche | null;
           avatar_url?: string | null;
+          ai_tutor_name?: string;
         };
         Relationships: [];
       };
@@ -426,18 +429,12 @@ export type Database = {
     };
     Functions: {
       abandon_study_session: {
-<<<<<<< HEAD
-        Args: {
-          p_session_id: string;
-        };
+        Args: { p_session_id: string };
         Returns: undefined;
       };
       get_my_profile: {
         Args: Record<string, never>;
         Returns: ProfileRow[];
-=======
-        Args: { p_session_id: string };
-        Returns: undefined;
       };
       finish_study_session_timer: {
         Args: { p_session_id: string };
@@ -492,7 +489,6 @@ export type Database = {
       cleanup_expired_state: {
         Args: Record<string, never>;
         Returns: unknown;
->>>>>>> 66acf41 (4th commit)
       };
     };
     Enums: {

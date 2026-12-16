@@ -42,11 +42,14 @@ export const studyNicheSchema = z.enum(STUDY_NICHES, {
 });
 
 const UUID_REGEX =
-<<<<<<< HEAD
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function isUuid(value?: string | null): value is string {
   return typeof value === 'string' && UUID_REGEX.test(value.trim());
+}
+
+export function isValidUuid(value?: string | null): value is string {
+  return isUuid(value);
 }
 
 const PRIVATE_OR_LOCAL_HOST_REGEX =
@@ -82,29 +85,23 @@ export function isHttpsUrl(url?: string | null): url is string {
   }
 }
 
-=======
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-export function isValidUuid(value?: string | null): value is string {
-  return typeof value === 'string' && UUID_REGEX.test(value.trim());
-}
-
->>>>>>> 66acf41 (4th commit)
 export const avatarUrlSchema = z
   .string()
   .trim()
   .max(500, 'Avatar URL must be at most 500 characters')
   .url('Avatar URL must be a valid URL')
-<<<<<<< HEAD
   .refine(
     (url) => isHttpsUrl(url),
     'Avatar URL must use HTTPS with a public domain',
   )
-=======
-  .refine((url) => isHttpsUrl(url), 'Avatar URL must use a valid HTTPS URL without embedded credentials')
->>>>>>> 66acf41 (4th commit)
   .nullable()
   .optional();
+
+export const aiTutorNameSchema = z
+  .string()
+  .trim()
+  .min(1, 'AI tutor name cannot be empty')
+  .max(50, 'AI tutor name must be at most 50 characters');
 
 export const signInSchema = z.object({
   email: emailSchema,
@@ -122,6 +119,7 @@ export const profileUpdateSchema = z.object({
   display_name: displayNameSchema,
   study_niche: studyNicheSchema,
   avatar_url: avatarUrlSchema,
+  ai_tutor_name: aiTutorNameSchema.optional(),
 });
 
 export const forgotPasswordSchema = z.object({
@@ -153,28 +151,6 @@ function isDevMode(): boolean {
 }
 
 /**
-<<<<<<< HEAD
-=======
- * Verifies an external image or resource URL strictly uses HTTPS.
- */
-export function isHttpsUrl(url?: string | null): url is string {
-  if (!url || url.trim().length > 500) {
-    return false;
-  }
-  try {
-    const parsed = new URL(url.trim());
-    return (
-      parsed.protocol === 'https:' &&
-      !parsed.username &&
-      !parsed.password
-    );
-  } catch {
-    return false;
-  }
-}
-
-/**
->>>>>>> 66acf41 (4th commit)
  * Strips control characters, zero-width evasion chars, and HTML tags (closed
  * or unclosed) while preserving benign math comparisons like "x < 5".
  */

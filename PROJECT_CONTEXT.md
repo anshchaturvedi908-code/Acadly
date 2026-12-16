@@ -25,7 +25,7 @@
 - **Navigation**: `@react-navigation/native` `^7.1.6`, `@react-navigation/bottom-tabs` `^7.3.10`, `@react-navigation/native-stack` `^7.3.10`, `react-native-screens` `~4.10.0`, `react-native-safe-area-context` `5.4.0`.
 - **State, Validation & Storage**: `@tanstack/react-query` `^5.74.3`, `zod` `^3.24.3`, `@react-native-async-storage/async-storage` `2.1.2`, `expo-secure-store` `~14.2.3`.
 - **Real-Time Media**: `@livekit/react-native` `^3.2.0`, `@livekit/react-native-expo-plugin` `^1.2.0`, `@livekit/react-native-webrtc` `^150.2.0`, `livekit-client` `^2.20.0`.
-- **Expo Utilities**: `expo-auth-session` `~6.1.5`, `expo-crypto` `~14.1.4`, `expo-document-picker` `~13.1.5`, `expo-file-system` `~18.1.11`, `expo-font` `~13.3.2`, `expo-image-picker` `~16.1.4`, `expo-keep-awake` `~14.1.4`, `expo-linking` `~7.1.4`, `expo-status-bar` `~2.2.3`, `expo-web-browser` `~14.1.6`, `react-native-url-polyfill` `^2.0.0`.
+- **Expo Utilities**: `expo-auth-session` `~6.1.5`, `expo-crypto` `~14.1.4`, `expo-document-picker` `~13.1.5`, `expo-file-system` `~18.1.11`, `expo-font` `~13.3.2`, `expo-image-picker` `~16.1.4`, `expo-keep-awake` `~14.1.4`, `expo-linking` `~7.1.4`, `expo-speech` `~13.1.7`, `expo-speech-recognition` `^2.1.5` (SDK 53; requires a development build), `expo-status-bar` `~2.2.3`, `expo-web-browser` `~14.1.6`, `react-native-url-polyfill` `^2.0.0`.
 - **UI & Styling**: Pure React Native `StyleSheet` + `Animated` (`PressableScale`, `SkeletonBox`, custom vector/geometric tab icons) themed via `ThemeContext.tsx` and `src/shared/ui/theme.ts` (**Warm Stationery** light / **Quiet Studio** dark).
 - **Native Focus Mode Bridge**: Custom local module in `modules/focus-mode/` (Android Kotlin: `UsageStatsManager`, `SYSTEM_ALERT_WINDOW`, foreground `specialUse` service; iOS Swift/ObjC: `FamilyControls` + `ManagedSettings`) linked via `./plugins/withFocusMode.js`.
 
@@ -142,11 +142,14 @@ studysync/
 │       │   ├── api/studyAiApi.ts           # Storage upload, `study-ai-ingest` (`sprint`|`tutor_only`), `study-ai-chat`, `study-ai-quiz`, focus prefs & RPCs
 │       │   ├── components/
 │       │   │   ├── FocusRingProgress.tsx   # Circular progress ring for focus countdown
+│       │   │   ├── VoiceTutorCard.tsx      # Custom wake-word controls, live status/transcript, and tutor-name editor
 │       │   │   └── StudyTutorModal.tsx     # Bottom-sheet multi-turn AI Tutor with `"Attach Document"` picker, clearable `source_file_name` chip, Unicode math cleanup, `"New Topic"`, offline banner & optimistic UI
-│       │   ├── hooks/useStudyAI.ts         # Session/quiz/prefs hooks, `useUploadTutorDocument`, & `useStudyTutorController` (`sessionId` / `threadId` strict single-scope switching)
+│       │   ├── hooks/
+│       │   │   ├── useStudyAI.ts           # Session/quiz/prefs hooks, `useUploadTutorDocument`, & `useStudyTutorController` (`sessionId` / `threadId` strict single-scope switching)
+│       │   │   └── useVoiceTutor.ts        # Custom wake-word speech-to-text and spoken AI replies
 │       │   ├── native/FocusModeBridge.ts   # Typed JS wrapper + platform essential-app package/bundle ID resolver
 │       │   ├── screens/
-│       │   │   ├── StudyAIScreen.tsx       # 3-step session builder, recent sessions list (`Tutor` doc reopening), standalone/active-session AI Tutor entry
+│       │   │   ├── StudyAIScreen.tsx       # 3-step session builder, wake-word voice tutor, recent sessions & standalone/active-session AI Tutor entry
 │       │   │   ├── FocusPermissionsScreen.tsx # Android Usage/Overlay/Notifications & iOS FamilyControls checklist
 │       │   │   ├── FocusWhitelistScreen.tsx# Toggle essential apps & strict blocking policy
 │       │   │   ├── StudySessionTimerScreen.tsx # Distraction-free sprint timer synced to server `ends_at`, native shield & session AI Tutor
@@ -233,7 +236,7 @@ studysync/
 
 ### Database Schema, Views & Key RPCs (`supabase/migrations/`)
 - **Identity & Peer Views**:
-  - `public.profiles` (`id`, `display_name`, `study_niche` enum, `avatar_url`, timestamps; auto-created by `handle_new_user()` trigger on `auth.users`). Strictly owner-only RLS (`(select auth.uid()) = id`).
+  - `public.profiles` (`id`, `display_name`, `study_niche` enum, `avatar_url`, `ai_tutor_name` defaulting to `Anti-Gravity`, timestamps; auto-created by `handle_new_user()` trigger on `auth.users`). Strictly owner-only RLS (`(select auth.uid()) = id`); `ai_tutor_name` is private and is not included in peer-profile views.
   - `public.public_profile_cards` & `public.public_profiles` view (`id`, `display_name`, `study_niche`, `avatar_url`; synced via trigger, `GRANT SELECT` to `authenticated` only).
   - Storage bucket `avatars` (`public = true`, 5 MB limit, `image/jpeg`/`image/png`/`image/webp`; public `SELECT` for image rendering, owner `<uid>/*` RLS for `INSERT`/`UPDATE`/`DELETE`).
 - **Group Study**:
