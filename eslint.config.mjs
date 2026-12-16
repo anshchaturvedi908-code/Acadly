@@ -7,7 +7,6 @@ export default tseslint.config(
       'android/**',
       'ios/**',
       '.expo/**',
-      'supabase/**',
     ],
   },
   ...tseslint.configs.recommended,
@@ -19,6 +18,23 @@ export default tseslint.config(
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
       '@typescript-eslint/no-explicit-any': 'error',
+      eqeqeq: ['error', 'always'],
+      'prefer-const': 'error',
+      'no-eval': 'error',
+    },
+  },
+  {
+    files: ['supabase/functions/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
+      ],
+      '@typescript-eslint/no-explicit-any': 'error',
+      '@typescript-eslint/no-namespace': 'off',
+      eqeqeq: ['error', 'always'],
+      'prefer-const': 'error',
+      'no-eval': 'error',
     },
   },
 );

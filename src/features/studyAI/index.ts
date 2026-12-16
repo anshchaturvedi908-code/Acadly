@@ -1,22 +1,33 @@
 export {
   abandonStudySession,
+  askStudyTutor,
   createStudySessionWithMaterial,
+  createTutorDocumentSession,
   fetchFocusPreferences,
   fetchStudySessionById,
   fetchStudySessions,
+  fetchStudyTutorHistory,
+  finishStudySessionTimer,
   generatePostSessionQuiz,
+  generateTutorThreadId,
+  resolveTutorTargetId,
   saveFocusPreferences,
   submitPostSessionQuiz,
 } from './api/studyAiApi';
 export {
   useAbandonStudySession,
+  useAskStudyTutor,
+  useFinishStudySessionTimer,
   useFocusPreferences,
   usePostSessionQuiz,
   useStartStudySession,
   useStudySession,
   useStudySessions,
+  useStudyTutorController,
+  useStudyTutorHistory,
   useSubmitPostSessionQuiz,
   useUpdateFocusPreferences,
+  useUploadTutorDocument,
 } from './hooks/useStudyAI';
 export {
   ESSENTIAL_APPS,
@@ -31,6 +42,7 @@ export { StudyAIScreen } from './screens/StudyAIScreen';
 export { StudyQuizScreen } from './screens/StudyQuizScreen';
 export { StudySessionTimerScreen } from './screens/StudySessionTimerScreen';
 export type {
+  AskStudyTutorResponse,
   ClientQuizQuestion,
   FocusPreferences,
   GeneratedQuizResponse,
@@ -42,4 +54,6 @@ export type {
   StudyAIConversation,
   StudyMaterialSourceType,
   StudySessionSummary,
+  TutorChatMessage,
+  TutorThreadTarget,
 } from './types';

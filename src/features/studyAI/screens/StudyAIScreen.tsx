@@ -1,27 +1,43 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth, useMyProfile } from '@features/auth';
 import { useIsOffline } from '@shared/api';
 import { redactErrorForUser, sanitizePlainText } from '@shared/security';
 import {
   Button,
+  hairline,
   Input,
+  OfflineBanner,
+  PressableScale,
   radii,
-  Screen,
   spacing,
   StatusBanner,
+  tabularNums,
   type ThemeColors,
+  typography,
   useTheme,
   useThemeStyles,
 } from '@shared/ui';
 
+import { StudyTutorModal } from '../components/StudyTutorModal';
 import {
   useFocusPreferences,
   useStartStudySession,
   useStudySessions,
+  useStudyTutorController,
 } from '../hooks/useStudyAI';
+import { pickStudyDocumentFile } from '../utils/pickStudyDocument';
 import type {
   PickedStudyFile,
   StudyMaterialSourceType,
@@ -31,7 +47,42 @@ import type { StudyAIStackParamList } from '../../../navigation/types';
 
 type Props = NativeStackScreenProps<StudyAIStackParamList, 'StudyAISetup'>;
 
-const DURATION_PRESETS = [25, 45, 60, 90, 120, 180] as const;
+const DURATION_PRESETS = [15, 25, 45, 60, 90] as const;
+
+function formatFileSize(bytes?: number): string {
+  if (typeof bytes !== 'number' || bytes <= 0) {
+    return 'Ready';
+  }
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${Math.round(bytes / 1024)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function resolveFileBadge(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.endsWith('.pdf')) {
+    return 'PDF';
+  }
+  if (lower.endsWith('.md')) {
+    return 'MD';
+  }
+  if (lower.endsWith('.txt')) {
+    return 'TXT';
+  }
+  return 'DOC';
+}
+
+const SESSION_STATUS_LABELS: Record<StudySessionSummary['status'], string> = {
+  setup: 'Tutor doc',
+  active: 'In progress',
+  quiz_ready: 'Quiz ready',
+  completed: 'Completed',
+  abandoned: 'Ended early',
+};
 
 const SessionHistoryRow = React.memo(function SessionHistoryRow({
   session,
@@ -46,6 +97,10 @@ const SessionHistoryRow = React.memo(function SessionHistoryRow({
     Boolean(session.ends_at) &&
     new Date(session.ends_at!).getTime() <= Date.now();
 
+  const statusLabel = isExpiredActive
+    ? 'Quiz ready'
+    : SESSION_STATUS_LABELS[session.status];
+
   const badgeText =
     session.quiz_score !== null
       ? `${session.quiz_score}/10`
@@ -53,28 +108,42 @@ const SessionHistoryRow = React.memo(function SessionHistoryRow({
         ? 'Ended'
         : session.status === 'active' && !isExpiredActive
           ? 'Resume'
-          : 'Quiz';
+          : session.status === 'setup'
+            ? 'Tutor'
+            : 'Quiz';
 
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel={`Open study session ${session.title}`}
       onPress={() => onPress(session)}
+      scaleTo={0.98}
       style={styles.historyRow}
     >
       <View style={styles.historyMeta}>
-        <Text style={styles.historyTitle} numberOfLines={1}>
+        <Text
+          style={styles.historyTitle}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+        >
           {session.title}
         </Text>
-        <Text style={styles.historySubtitle}>
-          {session.duration_minutes}m • {session.status}
+        <Text
+          style={styles.historySubtitle}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+        >
+          <Text style={tabularNums}>{session.duration_minutes}m</Text>
+          {` · ${statusLabel}`}
           {session.weak_areas.length > 0
-            ? ` • Weak: ${session.weak_areas.slice(0, 2).join(', ')}`
+            ? ` · Focus: ${session.weak_areas.slice(0, 2).join(', ')}`
             : ''}
         </Text>
       </View>
-      <Text style={styles.scoreBadge}>{badgeText}</Text>
-    </Pressable>
+      <View style={styles.scorePill}>
+        <Text style={[styles.scoreBadgeText, tabularNums]}>{badgeText}</Text>
+      </View>
+    </PressableScale>
   );
 });
 
@@ -84,6 +153,7 @@ export function StudyAIScreen({ navigation }: Props) {
   const { userId } = useAuth();
   const isOffline = useIsOffline();
   const { data: profile } = useMyProfile(userId);
+  const [historyLimit, setHistoryLimit] = useState(20);
   const {
     data: focusPrefs,
     isError: isPrefsError,
@@ -94,7 +164,7 @@ export function StudyAIScreen({ navigation }: Props) {
     isLoading: isHistoryLoading,
     isError: isHistoryError,
     refetch: refetchHistory,
-  } = useStudySessions(userId);
+  } = useStudySessions(userId, historyLimit);
   const startSession = useStartStudySession(userId);
 
   const [durationMinutes, setDurationMinutes] = useState<number | null>(25);
@@ -105,9 +175,38 @@ export function StudyAIScreen({ navigation }: Props) {
   const [pickedFile, setPickedFile] = useState<PickedStudyFile | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSelectPreset = (minutes: number) => {
-    setDurationMinutes(minutes);
-    setCustomMinutesText(String(minutes));
+  const activeRunningSession = useMemo(
+    () =>
+      sessions.find(
+        (session) =>
+          session.status === 'active' &&
+          Boolean(session.ends_at) &&
+          new Date(session.ends_at!).getTime() > Date.now(),
+      ),
+    [sessions],
+  );
+
+  const tutor = useStudyTutorController({
+    userId,
+    sessionId: activeRunningSession?.id,
+    sessionTitle: activeRunningSession?.title,
+    sourceFileName: activeRunningSession?.source_file_name,
+    isOffline,
+  });
+  const { openSessionTutor } = tutor;
+
+  const applyMinutes = (minutes: number) => {
+    const clamped = Math.max(5, Math.min(180, minutes));
+    setDurationMinutes(clamped);
+    setCustomMinutesText(String(clamped));
+  };
+
+  const handleStepMinutes = (delta: number) => {
+    const base =
+      durationMinutes !== null && Number.isInteger(durationMinutes)
+        ? durationMinutes
+        : 25;
+    applyMinutes(base + delta);
   };
 
   const handleCustomMinutesChange = (raw: string) => {
@@ -127,31 +226,20 @@ export function StudyAIScreen({ navigation }: Props) {
     durationMinutes >= 5 &&
     durationMinutes <= 180;
 
+  const cleanTopic = sanitizePlainText(subjectTopic, 160);
+  const cleanNotes = sanitizePlainText(pastedNotes, 30000);
+  const hasRequiredMaterial =
+    (sourceType === 'topic' && cleanTopic.length >= 2) ||
+    (sourceType === 'notes' && cleanNotes.length >= 15) ||
+    (sourceType === 'file' && Boolean(pickedFile));
+
   const handlePickDocument = async () => {
     setError(null);
     try {
-      const DocumentPicker = await import('expo-document-picker');
-      const result = await DocumentPicker.getDocumentAsync({
-        type: ['application/pdf', 'text/plain', 'text/markdown'],
-        copyToCacheDirectory: true,
-      });
-
-      if (result.canceled || !result.assets?.[0]) {
-        return;
+      const picked = await pickStudyDocumentFile();
+      if (picked) {
+        setPickedFile(picked);
       }
-
-      const asset = result.assets[0];
-      if (asset.size && asset.size > 10 * 1024 * 1024) {
-        setError('Study file must be 10 MB or smaller.');
-        return;
-      }
-
-      setPickedFile({
-        uri: asset.uri,
-        name: asset.name,
-        mimeType: asset.mimeType ?? 'application/pdf',
-        size: asset.size,
-      });
     } catch (err) {
       setError(redactErrorForUser(err));
     }
@@ -164,12 +252,9 @@ export function StudyAIScreen({ navigation }: Props) {
     setError(null);
 
     if (!isDurationValid || durationMinutes === null) {
-      setError('Select a duration between 5 and 180 minutes (up to 3 hours).');
+      setError('Select a duration between 5 and 180 minutes.');
       return;
     }
-
-    const cleanTopic = sanitizePlainText(subjectTopic, 160);
-    const cleanNotes = sanitizePlainText(pastedNotes, 30000);
 
     if (sourceType === 'topic' && cleanTopic.length < 2) {
       setError('Enter a subject or topic name before starting.');
@@ -180,7 +265,7 @@ export function StudyAIScreen({ navigation }: Props) {
       return;
     }
     if (sourceType === 'file' && !pickedFile) {
-      setError('Select a PDF or text file to upload.');
+      setError('Select a PDF, TXT, or MD file to upload.');
       return;
     }
 
@@ -193,6 +278,9 @@ export function StudyAIScreen({ navigation }: Props) {
         file: sourceType === 'file' ? pickedFile : null,
       });
 
+      setSubjectTopic('');
+      setPastedNotes('');
+      setPickedFile(null);
       navigation.navigate('StudySessionTimer', { sessionId: session.id });
     } catch (err) {
       setError(redactErrorForUser(err));
@@ -210,403 +298,899 @@ export function StudyAIScreen({ navigation }: Props) {
         navigation.navigate('StudySessionTimer', {
           sessionId: session.id,
         });
+      } else if (session.status === 'setup' && !session.ends_at) {
+        openSessionTutor(session);
       } else {
         navigation.navigate('StudyQuiz', { sessionId: session.id });
       }
     },
-    [navigation],
+    [navigation, openSessionTutor],
   );
 
+  const ctaLabel = isOffline
+    ? 'Offline · Reconnect to Start'
+    : !isDurationValid
+      ? 'Enter Duration (5–180 min)'
+      : !hasRequiredMaterial
+        ? 'Add Study Material Above'
+        : `Start Focus Session (${durationMinutes}m)`;
+
   return (
-    <Screen>
-      <Text style={styles.title} accessibilityRole="header">
-        Study with AI
-      </Text>
-      <Text style={styles.subtitle}>
-        Tailored for{' '}
-        <Text style={styles.highlight}>{profile?.study_niche ?? 'your'}</Text>{' '}
-        focus sprints with OS distraction blocking &amp; post-session 10-question
-        AI quizzes.
-      </Text>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+      <OfflineBanner />
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.headerRow}>
+            <View style={styles.headerCopy}>
+              <Text style={styles.title} accessibilityRole="header">
+                Study with AI
+              </Text>
+              <Text style={styles.subtitle}>
+                {profile?.study_niche
+                  ? `${profile.study_niche} focus sprint · 10-question check`
+                  : 'Deep focus sprint · 10-question comprehension check'}
+              </Text>
+            </View>
 
-      {error ? <StatusBanner message={error} tone="error" /> : null}
+            <PressableScale
+              accessibilityLabel="Open AI Study Tutor"
+              hitSlop={4}
+              onPress={tutor.openTutor}
+              scaleTo={0.96}
+              style={styles.tutorChip}
+            >
+              <View style={styles.tutorDot} />
+              <Text style={styles.tutorChipText}>AI Tutor</Text>
+            </PressableScale>
+          </View>
 
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>1. Study Duration (25m – 3h)</Text>
-        <View style={styles.chipRow}>
-          {DURATION_PRESETS.map((mins) => {
-            const active = durationMinutes === mins;
-            return (
-              <Pressable
-                key={mins}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                onPress={() => handleSelectPreset(mins)}
-                style={[styles.chip, active && styles.chipActive]}
-              >
-                <Text
-                  style={[styles.chipText, active && styles.chipTextActive]}
+          {error ? <StatusBanner message={error} tone="error" /> : null}
+
+          {/* Step 1: Study Material */}
+          <View style={styles.stepHeader}>
+            <View style={styles.stepPill}>
+              <Text style={[styles.stepPillText, tabularNums]}>01</Text>
+            </View>
+            <Text style={styles.stepTitle}>Study Material</Text>
+          </View>
+
+          <View style={styles.sectionCard}>
+            <View style={styles.segmentTrack} accessibilityRole="tablist">
+              {(
+                [
+                  { id: 'topic', label: 'Topic' },
+                  { id: 'notes', label: 'Paste Notes' },
+                  { id: 'file', label: 'Upload File' },
+                ] as const
+              ).map((tab) => {
+                const active = sourceType === tab.id;
+                return (
+                  <PressableScale
+                    key={tab.id}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setSourceType(tab.id)}
+                    scaleTo={0.98}
+                    style={[
+                      styles.segmentTab,
+                      active && styles.segmentTabActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentTabText,
+                        active && styles.segmentTabTextActive,
+                      ]}
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
+                    >
+                      {tab.label}
+                    </Text>
+                  </PressableScale>
+                );
+              })}
+            </View>
+
+            <Input
+              label={
+                sourceType === 'topic'
+                  ? 'Subject or Topic *'
+                  : 'Subject Label (optional)'
+              }
+              value={subjectTopic}
+              onChangeText={setSubjectTopic}
+              returnKeyType={sourceType === 'topic' ? 'done' : 'next'}
+              placeholder="e.g., Operating Systems — Deadlocks"
+              containerStyle={
+                sourceType === 'topic' ? styles.noBottomMargin : undefined
+              }
+            />
+
+            {sourceType === 'notes' ? (
+              <View style={styles.notesWrap}>
+                <View style={styles.notesHeader}>
+                  <Text style={styles.notesLabel}>Lecture Notes *</Text>
+                  <Text style={[styles.notesCounter, tabularNums]}>
+                    {cleanNotes.length} / 30,000
+                  </Text>
+                </View>
+                <TextInput
+                  accessibilityLabel="Lecture Notes"
+                  style={styles.notesInput}
+                  multiline
+                  textAlignVertical="top"
+                  value={pastedNotes}
+                  onChangeText={setPastedNotes}
+                  placeholder="Paste outlines, key concepts, or textbook excerpts..."
+                  placeholderTextColor={colors.textMuted}
+                  keyboardAppearance={isDark ? 'dark' : 'light'}
+                  maxLength={30000}
+                />
+              </View>
+            ) : null}
+
+            {sourceType === 'file' ? (
+              pickedFile ? (
+                <View style={styles.fileSelectedZone}>
+                  <View style={styles.fileHeader}>
+                    <View style={styles.fileTypeBadge}>
+                      <Text style={styles.fileTypeText}>
+                        {resolveFileBadge(pickedFile.name)}
+                      </Text>
+                    </View>
+                    <View style={styles.fileMeta}>
+                      <Text
+                        style={styles.fileName}
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
+                      >
+                        {pickedFile.name}
+                      </Text>
+                      <Text style={[styles.fileSize, tabularNums]}>
+                        {formatFileSize(pickedFile.size)}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.fileActionsRow}>
+                    <PressableScale
+                      accessibilityLabel="Change study file"
+                      onPress={() => void handlePickDocument()}
+                      style={styles.fileActionBtn}
+                    >
+                      <Text style={styles.fileChangeText}>Replace File</Text>
+                    </PressableScale>
+                    <PressableScale
+                      accessibilityLabel="Remove study file"
+                      onPress={() => setPickedFile(null)}
+                      style={[styles.fileActionBtn, styles.fileRemoveBtn]}
+                    >
+                      <Text style={styles.fileRemoveText}>Remove</Text>
+                    </PressableScale>
+                  </View>
+                </View>
+              ) : (
+                <PressableScale
+                  accessibilityLabel="Pick a PDF, TXT, or MD file"
+                  onPress={() => void handlePickDocument()}
+                  style={styles.dropZone}
                 >
-                  {mins >= 60 ? `${mins / 60}h` : `${mins}m`}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        <Input
-          label="Custom Minutes (5 – 180)"
-          value={customMinutesText}
-          onChangeText={handleCustomMinutesChange}
-          keyboardType="number-pad"
-          placeholder="25"
-          error={
-            customMinutesText.length > 0 && !isDurationValid
-              ? 'Enter a number from 5 to 180 minutes'
-              : null
-          }
-        />
-      </View>
+                  <View style={styles.dropIconFrame} accessibilityElementsHidden>
+                    <View style={styles.dropIconPage} />
+                    <View style={styles.dropIconLine} />
+                  </View>
+                  <Text style={styles.dropTitle}>
+                    Select PDF, TXT, or MD file
+                  </Text>
+                  <Text style={styles.dropSubtitle}>
+                    Up to 10 MB · Processed temporarily for quiz synthesis
+                  </Text>
+                </PressableScale>
+              )
+            ) : null}
+          </View>
 
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>2. Required Study Material</Text>
-        <View style={styles.tabRow}>
-          {(
-            [
-              { id: 'topic', label: 'Topic' },
-              { id: 'notes', label: 'Paste Notes' },
-              { id: 'file', label: 'PDF / Text' },
-            ] as const
-          ).map((tab) => {
-            const active = sourceType === tab.id;
-            return (
-              <Pressable
-                key={tab.id}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                onPress={() => setSourceType(tab.id)}
-                style={[styles.tabButton, active && styles.tabButtonActive]}
+          {/* Step 2: Duration */}
+          <View style={styles.stepHeader}>
+            <View style={styles.stepPill}>
+              <Text style={[styles.stepPillText, tabularNums]}>02</Text>
+            </View>
+            <Text style={styles.stepTitle}>Sprint Duration</Text>
+          </View>
+
+          <View style={styles.sectionCard}>
+            <View style={styles.presetRow}>
+              {DURATION_PRESETS.map((mins) => {
+                const active = durationMinutes === mins;
+                return (
+                  <PressableScale
+                    key={mins}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${mins} minutes`}
+                    accessibilityState={{ selected: active }}
+                    onPress={() => applyMinutes(mins)}
+                    scaleTo={0.96}
+                    style={[
+                      styles.presetChip,
+                      active && styles.presetChipActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.presetText,
+                        tabularNums,
+                        active && styles.presetTextActive,
+                      ]}
+                    >
+                      {mins}m
+                    </Text>
+                  </PressableScale>
+                );
+              })}
+            </View>
+
+            <View style={styles.stepperContainer}>
+              <PressableScale
+                accessibilityLabel="Decrease by 5 minutes"
+                onPress={() => handleStepMinutes(-5)}
+                scaleTo={0.95}
+                style={styles.stepAdjustBtn}
               >
-                <Text
+                <Text style={[styles.stepAdjustText, tabularNums]}>− 5m</Text>
+              </PressableScale>
+
+              <View style={styles.stepperCenter}>
+                <TextInput
+                  accessibilityLabel="Custom study minutes"
+                  value={customMinutesText}
+                  onChangeText={handleCustomMinutesChange}
+                  keyboardType="number-pad"
+                  returnKeyType="done"
+                  placeholder="25"
+                  placeholderTextColor={colors.textMuted}
+                  keyboardAppearance={isDark ? 'dark' : 'light'}
+                  maxLength={3}
+                  style={[styles.stepperValueInput, tabularNums]}
+                />
+                <Text style={styles.stepperUnit}>min</Text>
+              </View>
+
+              <PressableScale
+                accessibilityLabel="Increase by 5 minutes"
+                onPress={() => handleStepMinutes(5)}
+                scaleTo={0.95}
+                style={styles.stepAdjustBtn}
+              >
+                <Text style={[styles.stepAdjustText, tabularNums]}>+ 5m</Text>
+              </PressableScale>
+            </View>
+
+            {customMinutesText.length > 0 && !isDurationValid ? (
+              <Text style={styles.durationError}>
+                Enter a sprint length between 5 and 180 minutes.
+              </Text>
+            ) : (
+              <Text style={styles.durationHint}>
+                Adjustable in 5-minute steps from 5m up to 3 hours (180m).
+              </Text>
+            )}
+          </View>
+
+          {/* Step 3: Focus Mode & Shield */}
+          <View style={styles.stepHeader}>
+            <View style={styles.stepPill}>
+              <Text style={[styles.stepPillText, tabularNums]}>03</Text>
+            </View>
+            <Text style={styles.stepTitle}>Focus Shield</Text>
+          </View>
+
+          <View style={styles.sectionCard}>
+            {isPrefsError ? (
+              <View style={styles.prefsErrorRow}>
+                <Text style={styles.errorText}>
+                  Could not sync Focus Mode preferences.
+                </Text>
+                <Button
+                  label="Retry"
+                  variant="secondary"
+                  onPress={() => void refetchPrefs()}
+                />
+              </View>
+            ) : (
+              <View style={styles.shieldSummaryRow}>
+                <View
                   style={[
-                    styles.tabButtonText,
-                    active && styles.tabButtonTextActive,
+                    styles.shieldDot,
+                    (focusPrefs?.strict_mode_enabled ?? true)
+                      ? styles.shieldDotActive
+                      : styles.shieldDotMuted,
                   ]}
-                >
-                  {tab.label}
+                />
+                <View style={styles.shieldCopy}>
+                  <Text style={styles.shieldStatusTitle}>
+                    {(focusPrefs?.strict_mode_enabled ?? true)
+                      ? 'Strict App Blocking Armed'
+                      : 'Strict Blocking Paused'}
+                  </Text>
+                  <Text
+                    style={styles.shieldSubtitle}
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                  >
+                    Allowed:{' '}
+                    {(
+                      focusPrefs?.whitelisted_apps ?? [
+                        'phone',
+                        'messages',
+                        'calculator',
+                        'emergency',
+                      ]
+                    ).join(' · ')}
+                  </Text>
+                </View>
+              </View>
+            )}
+
+            <View style={styles.focusLinksRow}>
+              <Button
+                label="Whitelist Apps"
+                variant="secondary"
+                onPress={() => navigation.navigate('FocusWhitelist')}
+                style={styles.halfBtn}
+              />
+              <Button
+                label="OS Permissions"
+                variant="secondary"
+                onPress={() => navigation.navigate('FocusPermissions')}
+                style={styles.halfBtn}
+              />
+            </View>
+          </View>
+
+          {/* Recent Study History */}
+          <Text style={styles.historySectionLabel}>Recent Sessions</Text>
+          <View style={styles.historyCard}>
+            {isHistoryLoading ? (
+              <Text style={styles.muted}>Loading sessions...</Text>
+            ) : isHistoryError ? (
+              <View style={styles.prefsErrorRow}>
+                <Text style={styles.errorText}>
+                  Unable to load study history.
                 </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+                <Button
+                  label="Retry History"
+                  variant="secondary"
+                  onPress={() => void refetchHistory()}
+                />
+              </View>
+            ) : sessions.length === 0 ? (
+              <Text style={styles.muted}>
+                Completed focus sprints and quiz scores appear here.
+              </Text>
+            ) : (
+              <>
+                {sessions.map((session, index) => (
+                  <View key={session.id}>
+                    {index > 0 ? <View style={styles.rowDivider} /> : null}
+                    <SessionHistoryRow
+                      session={session}
+                      onPress={handleOpenSession}
+                    />
+                  </View>
+                ))}
+                {sessions.length >= historyLimit ? (
+                  <Button
+                    label="Load More Sessions"
+                    variant="secondary"
+                    disabled={isOffline}
+                    onPress={() => setHistoryLimit((n) => n + 20)}
+                    style={styles.loadMoreBtn}
+                  />
+                ) : null}
+              </>
+            )}
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
-        <Input
-          label={
-            sourceType === 'topic'
-              ? 'Subject / Topic Name *'
-              : 'Subject / Topic Label (optional)'
-          }
-          value={subjectTopic}
-          onChangeText={setSubjectTopic}
-          placeholder="e.g., Operating Systems — Deadlocks & Scheduling"
+      <View style={styles.pinnedFooter}>
+        <Button
+          label={ctaLabel}
+          loading={startSession.isPending}
+          disabled={isOffline || !isDurationValid || !hasRequiredMaterial}
+          onPress={() => void handleStartSession()}
         />
-
-        {sourceType === 'notes' ? (
-          <View style={styles.notesContainer}>
-            <Text style={styles.notesLabel}>Pasted Study Notes *</Text>
-            <TextInput
-              accessibilityLabel="Pasted Study Notes"
-              style={styles.notesInput}
-              multiline
-              textAlignVertical="top"
-              value={pastedNotes}
-              onChangeText={setPastedNotes}
-              placeholder="Paste lecture notes, key concepts, or textbook excerpts…"
-              placeholderTextColor={colors.textMuted}
-              keyboardAppearance={isDark ? 'dark' : 'light'}
-              maxLength={30000}
-            />
-          </View>
-        ) : null}
-
-        {sourceType === 'file' ? (
-          <View style={styles.fileBox}>
-            <Text style={styles.fileHint}>
-              {pickedFile
-                ? `Selected: ${pickedFile.name}`
-                : 'Upload a PDF or .txt/.md file (extracted securely & temporarily).'}
-            </Text>
-            <Button
-              label={pickedFile ? 'Change File' : 'Pick PDF or Text File'}
-              variant="secondary"
-              onPress={() => void handlePickDocument()}
-            />
-          </View>
-        ) : null}
       </View>
 
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>3. Focus Mode (App Restriction)</Text>
-        {isPrefsError ? (
-          <View style={styles.errorRow}>
-            <Text style={styles.errorText}>
-              Unable to load Focus Mode whitelist.
-            </Text>
-            <Button
-              label="Retry Preferences"
-              variant="secondary"
-              onPress={() => void refetchPrefs()}
-            />
-          </View>
-        ) : (
-          <Text style={styles.cardNote}>
-            {focusPrefs?.strict_mode_enabled ?? true
-              ? `Enabled • Allowed: ${(
-                  focusPrefs?.whitelisted_apps ?? [
-                    'phone',
-                    'messages',
-                    'calculator',
-                    'emergency',
-                  ]
-                ).join(', ')}`
-              : 'Strict blocking paused in settings'}
-          </Text>
-        )}
-        <View style={styles.focusActions}>
-          <Button
-            label="Whitelist Apps"
-            variant="secondary"
-            onPress={() => navigation.navigate('FocusWhitelist')}
-            style={styles.halfButton}
-          />
-          <Button
-            label="OS Permissions"
-            variant="secondary"
-            onPress={() => navigation.navigate('FocusPermissions')}
-            style={styles.halfButton}
-          />
-        </View>
-      </View>
-
-      <Button
-        label={
-          isOffline
-            ? 'Offline — Reconnect to Start Session'
-            : isDurationValid
-              ? `Start ${durationMinutes}-Min Focus Session`
-              : 'Enter Valid Duration (5–180 Min)'
-        }
-        loading={startSession.isPending}
-        disabled={isOffline || !isDurationValid}
-        onPress={() => void handleStartSession()}
-        style={styles.startButton}
+      <StudyTutorModal
+        visible={tutor.visible}
+        contextTitle={tutor.contextTitle}
+        sourceFileName={tutor.sourceFileName}
+        messages={tutor.messages}
+        loadingHistory={tutor.loadingHistory}
+        prompt={tutor.prompt}
+        onChangePrompt={tutor.setPrompt}
+        onSend={() => void tutor.sendPrompt()}
+        onNewTopic={tutor.startNewTopic}
+        onClose={tutor.closeTutor}
+        sending={tutor.sending}
+        attachingDocument={tutor.attachingDocument}
+        canAttachDocument={tutor.canAttachDocument}
+        onAttachDocument={tutor.attachDocument}
+        onClearDocument={tutor.clearAttachedDocument}
+        isOffline={isOffline}
+        error={tutor.error}
       />
-
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Recent Study History</Text>
-        {isHistoryLoading ? (
-          <Text style={styles.muted}>Loading sessions…</Text>
-        ) : isHistoryError ? (
-          <View style={styles.errorRow}>
-            <Text style={styles.errorText}>Unable to load study history.</Text>
-            <Button
-              label="Retry History"
-              variant="secondary"
-              onPress={() => void refetchHistory()}
-            />
-          </View>
-        ) : sessions.length === 0 ? (
-          <Text style={styles.muted}>
-            No completed AI study sessions yet.
-          </Text>
-        ) : (
-          sessions.map((session) => (
-            <SessionHistoryRow
-              key={session.id}
-              session={session}
-              onPress={handleOpenSession}
-            />
-          ))
-        )}
-      </View>
-    </Screen>
+    </SafeAreaView>
   );
 }
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    title: {
-      fontSize: 26,
-      fontWeight: '700',
-      color: colors.text,
-      marginBottom: spacing.xs,
+    safeArea: {
+      flex: 1,
+      backgroundColor: colors.background,
     },
-    subtitle: {
-      fontSize: 14,
-      lineHeight: 20,
-      color: colors.textSecondary,
+    flex: {
+      flex: 1,
+    },
+    scrollContent: {
+      paddingHorizontal: spacing.xl,
+      paddingTop: spacing.lg,
+      paddingBottom: spacing.xxl,
+    },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      gap: spacing.md,
       marginBottom: spacing.xl,
     },
-    highlight: {
+    headerCopy: {
+      flex: 1,
+      gap: spacing.xs,
+    },
+    title: {
+      ...typography.title,
+      fontSize: 26,
+      color: colors.text,
+    },
+    subtitle: {
+      ...typography.body,
+      fontSize: 14,
+      color: colors.textSecondary,
+    },
+    tutorChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      minHeight: 40,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    tutorDot: {
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: colors.primaryText,
+    },
+    tutorChipText: {
+      ...typography.caption,
+      fontWeight: '600',
+      color: colors.text,
+    },
+    stepHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      marginBottom: spacing.sm,
+    },
+    stepPill: {
+      backgroundColor: colors.primarySoft,
+      borderWidth: 1,
+      borderColor: colors.primaryBorder,
+      borderRadius: radii.sm,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 2,
+    },
+    stepPillText: {
+      fontSize: 11,
       fontWeight: '700',
       color: colors.primaryText,
     },
-    card: {
-      backgroundColor: colors.surface,
-      borderRadius: radii.lg,
-      padding: spacing.lg,
-      borderWidth: 1,
-      borderColor: colors.border,
-      marginBottom: spacing.lg,
-    },
-    cardTitle: {
-      fontSize: 16,
-      fontWeight: '700',
+    stepTitle: {
+      ...typography.heading,
+      fontSize: 17,
       color: colors.text,
-      marginBottom: spacing.md,
     },
-    chipRow: {
+    sectionCard: {
+      ...hairline.card(colors),
+      padding: spacing.lg,
+      marginBottom: spacing.xl,
+      gap: spacing.md,
+    },
+    segmentTrack: {
       flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: spacing.sm,
-      marginBottom: spacing.md,
-    },
-    chip: {
-      minHeight: 40,
-      justifyContent: 'center',
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-      borderRadius: radii.full,
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: radii.md,
       borderWidth: 1,
       borderColor: colors.border,
-      backgroundColor: colors.background,
+      padding: 4,
+      gap: 4,
     },
-    chipActive: {
-      backgroundColor: colors.primarySoft,
-      borderColor: colors.primaryText,
+    segmentTab: {
+      flex: 1,
+      minHeight: 40,
+      borderRadius: radii.sm,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: spacing.xs,
     },
-    chipText: {
+    segmentTabActive: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    segmentTabText: {
       fontSize: 13,
       fontWeight: '600',
       color: colors.textSecondary,
     },
-    chipTextActive: {
+    segmentTabTextActive: {
+      color: colors.text,
+      fontWeight: '700',
+    },
+    noBottomMargin: {
+      marginBottom: 0,
+    },
+    notesWrap: {
+      gap: spacing.xs,
+    },
+    notesHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+    },
+    notesLabel: {
+      ...typography.label,
+      color: colors.text,
+    },
+    notesCounter: {
+      ...typography.caption,
+      color: colors.textMuted,
+      fontWeight: '400',
+    },
+    notesInput: {
+      minHeight: 132,
+      backgroundColor: colors.background,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      padding: spacing.md,
+      fontSize: 14,
+      lineHeight: 20,
+      color: colors.text,
+    },
+    dropZone: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: spacing.xl,
+      paddingHorizontal: spacing.lg,
+      borderRadius: radii.lg,
+      borderWidth: 1.5,
+      borderStyle: 'dashed',
+      borderColor: colors.border,
+      backgroundColor: colors.background,
+      gap: spacing.xs,
+    },
+    dropIconFrame: {
+      width: 36,
+      height: 36,
+      borderRadius: radii.sm,
+      backgroundColor: colors.primarySoft,
+      borderWidth: 1,
+      borderColor: colors.primaryBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      marginBottom: spacing.xs,
+    },
+    dropIconPage: {
+      width: 14,
+      height: 2,
+      borderRadius: 1,
+      backgroundColor: colors.primaryText,
+    },
+    dropIconLine: {
+      width: 10,
+      height: 2,
+      borderRadius: 1,
+      backgroundColor: colors.primaryText,
+    },
+    dropTitle: {
+      ...typography.subheading,
+      fontSize: 14,
+      color: colors.text,
+    },
+    dropSubtitle: {
+      ...typography.caption,
+      color: colors.textSecondary,
+      textAlign: 'center',
+      fontWeight: '400',
+    },
+    fileSelectedZone: {
+      padding: spacing.md,
+      borderRadius: radii.md,
+      borderWidth: 1.5,
+      borderStyle: 'dashed',
+      borderColor: colors.primaryBorder,
+      backgroundColor: colors.primarySoft,
+      gap: spacing.md,
+    },
+    fileHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+    },
+    fileTypeBadge: {
+      minWidth: 44,
+      height: 36,
+      borderRadius: radii.sm,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.primaryBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: spacing.xs,
+    },
+    fileTypeText: {
+      fontSize: 11,
+      fontWeight: '700',
       color: colors.primaryText,
     },
-    tabRow: {
-      flexDirection: 'row',
-      gap: spacing.xs,
-      marginBottom: spacing.md,
+    fileMeta: {
+      flex: 1,
+      gap: 2,
     },
-    tabButton: {
+    fileName: {
+      ...typography.subheading,
+      fontSize: 14,
+      color: colors.text,
+    },
+    fileSize: {
+      ...typography.caption,
+      color: colors.textSecondary,
+    },
+    fileActionsRow: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+    },
+    fileActionBtn: {
       flex: 1,
       minHeight: 44,
-      justifyContent: 'center',
-      paddingVertical: spacing.sm,
-      borderRadius: radii.md,
+      borderRadius: radii.sm,
+      backgroundColor: colors.surface,
       borderWidth: 1,
       borderColor: colors.border,
       alignItems: 'center',
-      backgroundColor: colors.background,
+      justifyContent: 'center',
     },
-    tabButtonActive: {
-      backgroundColor: colors.primarySoft,
-      borderColor: colors.primaryText,
+    fileRemoveBtn: {
+      borderColor: colors.dangerBorder,
+      backgroundColor: colors.dangerSoft,
     },
-    tabButtonText: {
-      fontSize: 13,
-      fontWeight: '600',
-      color: colors.textSecondary,
-    },
-    tabButtonTextActive: {
-      color: colors.primaryText,
-    },
-    notesContainer: {
-      marginTop: spacing.xs,
-    },
-    notesLabel: {
-      fontSize: 14,
+    fileChangeText: {
+      ...typography.caption,
       fontWeight: '600',
       color: colors.text,
-      marginBottom: spacing.xs,
     },
-    notesInput: {
-      minHeight: 130,
-      backgroundColor: colors.background,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: radii.md,
-      padding: spacing.md,
-      fontSize: 14,
-      color: colors.text,
+    fileRemoveText: {
+      ...typography.caption,
+      fontWeight: '600',
+      color: colors.dangerText,
     },
-    fileBox: {
-      gap: spacing.sm,
-      padding: spacing.md,
-      borderRadius: radii.md,
-      backgroundColor: colors.background,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    fileHint: {
-      fontSize: 13,
-      color: colors.textSecondary,
-    },
-    cardNote: {
-      fontSize: 13,
-      color: colors.textSecondary,
-      marginBottom: spacing.md,
-    },
-    focusActions: {
+    presetRow: {
       flexDirection: 'row',
       gap: spacing.sm,
     },
-    halfButton: {
+    presetChip: {
       flex: 1,
+      minHeight: 44,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.background,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
-    startButton: {
-      marginBottom: spacing.lg,
+    presetChipActive: {
+      backgroundColor: colors.primarySoft,
+      borderColor: colors.primaryText,
     },
-    muted: {
-      fontSize: 14,
+    presetText: {
+      fontSize: 13,
+      fontWeight: '600',
       color: colors.textSecondary,
     },
-    errorRow: {
-      gap: spacing.sm,
-      marginBottom: spacing.md,
+    presetTextActive: {
+      color: colors.primaryText,
+      fontWeight: '700',
     },
-    errorText: {
+    stepperContainer: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      backgroundColor: colors.background,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      padding: spacing.xs,
+    },
+    stepAdjustBtn: {
+      minHeight: 44,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.sm,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    stepAdjustText: {
       fontSize: 13,
+      fontWeight: '600',
+      color: colors.text,
+    },
+    stepperCenter: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.xs,
+    },
+    stepperValueInput: {
+      minWidth: 48,
+      textAlign: 'center',
+      fontSize: 20,
+      fontWeight: '700',
+      color: colors.text,
+      paddingVertical: spacing.xs,
+    },
+    stepperUnit: {
+      ...typography.caption,
+      color: colors.textSecondary,
+    },
+    durationHint: {
+      ...typography.caption,
+      color: colors.textSecondary,
+      fontWeight: '400',
+    },
+    durationError: {
+      ...typography.caption,
       color: colors.dangerText,
     },
+    shieldSummaryRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+    },
+    shieldDot: {
+      width: 10,
+      height: 10,
+      borderRadius: 5,
+    },
+    shieldDotActive: {
+      backgroundColor: colors.primaryText,
+    },
+    shieldDotMuted: {
+      backgroundColor: colors.textMuted,
+    },
+    shieldCopy: {
+      flex: 1,
+      gap: 2,
+    },
+    shieldStatusTitle: {
+      ...typography.subheading,
+      fontSize: 14,
+      color: colors.text,
+    },
+    shieldSubtitle: {
+      ...typography.caption,
+      color: colors.textSecondary,
+      fontWeight: '400',
+      textTransform: 'capitalize',
+    },
+    focusLinksRow: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+    },
+    halfBtn: {
+      flex: 1,
+    },
+    prefsErrorRow: {
+      gap: spacing.sm,
+    },
+    errorText: {
+      ...typography.caption,
+      color: colors.dangerText,
+    },
+    historySectionLabel: {
+      ...typography.caption,
+      fontWeight: '600',
+      color: colors.textSecondary,
+      letterSpacing: 0.4,
+      marginBottom: spacing.sm,
+      marginLeft: spacing.xs,
+    },
+    historyCard: {
+      ...hairline.card(colors),
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+      marginBottom: spacing.md,
+    },
+    rowDivider: {
+      ...hairline.divider(colors),
+    },
     historyRow: {
+      minHeight: 58,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingVertical: spacing.sm,
-      borderTopWidth: 1,
-      borderTopColor: colors.border,
-      gap: spacing.sm,
+      paddingVertical: spacing.md,
+      gap: spacing.md,
     },
     historyMeta: {
       flex: 1,
+      gap: 2,
     },
     historyTitle: {
-      fontSize: 15,
-      fontWeight: '600',
+      ...typography.subheading,
+      fontSize: 14,
       color: colors.text,
     },
     historySubtitle: {
-      fontSize: 12,
+      ...typography.caption,
       color: colors.textSecondary,
-      marginTop: 2,
+      fontWeight: '400',
     },
-    scoreBadge: {
+    scorePill: {
+      backgroundColor: colors.primarySoft,
+      borderWidth: 1,
+      borderColor: colors.primaryBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
+    },
+    scoreBadgeText: {
       fontSize: 12,
       fontWeight: '700',
       color: colors.primaryText,
-      backgroundColor: colors.primarySoft,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.xs,
-      borderRadius: radii.full,
+    },
+    muted: {
+      ...typography.body,
+      fontSize: 14,
+      color: colors.textSecondary,
+      paddingVertical: spacing.md,
+    },
+    loadMoreBtn: {
+      marginTop: spacing.xs,
+      marginBottom: spacing.sm,
+    },
+    pinnedFooter: {
+      backgroundColor: colors.surface,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+      paddingHorizontal: spacing.xl,
+      paddingVertical: spacing.md,
     },
   });

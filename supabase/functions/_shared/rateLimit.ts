@@ -9,8 +9,8 @@ interface RateLimitResult {
 
 /**
  * Enforces an atomic per-user sliding-window rate limit in PostgreSQL.
- * Returns a 429 Response (with full CORS headers and Retry-After) if exceeded,
- * or null when allowed.
+ * Fails CLOSED (HTTP 503) if the rate-limit RPC is unavailable so expensive
+ * endpoints cannot be abused during transient DB failures.
  */
 export async function enforceRateLimit(
   userId: string,
@@ -28,6 +28,7 @@ export async function enforceRateLimit(
   });
 
   if (error || !data) {
+<<<<<<< HEAD
     // Fail closed so transient DB issues never permit unbounded LLM/API abuse
     console.error('[rateLimit] check failed:', error?.message ?? 'no data');
     return jsonResponse(
@@ -35,6 +36,13 @@ export async function enforceRateLimit(
       503,
       { 'Retry-After': '10' },
       req,
+=======
+    console.error('[rateLimit] check failed:', error?.message ?? 'no data');
+    return jsonResponse(
+      { error: 'Service busy. Please try again in a few seconds.' },
+      503,
+      { 'Retry-After': '10' },
+>>>>>>> 66acf41 (4th commit)
     );
   }
 
@@ -51,4 +59,23 @@ export async function enforceRateLimit(
   }
 
   return null;
+}
+
+/**
+ * Refunds a single quota slot if an upstream AI provider fails before returning
+ * a usable completion so users are not penalized for transient 502/timeout errors.
+ */
+export async function refundRateLimit(
+  userId: string,
+  endpoint: string,
+): Promise<void> {
+  try {
+    const adminClient = createAdminSupabaseClient();
+    await adminClient.rpc('refund_rate_limit', {
+      p_user_id: userId,
+      p_endpoint: endpoint,
+    });
+  } catch {
+    // Non-fatal best-effort refund
+  }
 }

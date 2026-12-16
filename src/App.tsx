@@ -18,7 +18,7 @@ import {
 } from '@shared/api';
 import { FeatureErrorBoundary, ThemeProvider, useTheme } from '@shared/ui';
 
-import { navigationLinking } from './navigation/linking';
+import { navigationLinking, navigationRef } from './navigation/linking';
 import { RootNavigator } from './navigation/RootNavigator';
 
 function AppShell() {
@@ -48,7 +48,11 @@ function AppShell() {
     >
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <NavigationContainer linking={navigationLinking} theme={navigationTheme}>
+          <NavigationContainer
+            ref={navigationRef}
+            linking={navigationLinking}
+            theme={navigationTheme}
+          >
             <StatusBar style={isDark ? 'light' : 'dark'} />
             <RootNavigator />
           </NavigationContainer>

@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Button } from './Button';
-import { radii, spacing, type ThemeColors } from './theme';
+import { hairline, radii, spacing, type ThemeColors, typography } from './theme';
 import { useThemeStyles } from './ThemeContext';
 
 interface FeatureErrorBoundaryProps {
@@ -27,6 +27,9 @@ function ErrorFallbackView({
   return (
     <View style={styles.container}>
       <View style={styles.card}>
+        <View style={styles.badge}>
+          <Text style={styles.badgeText}>Session Protected</Text>
+        </View>
         <Text style={styles.title}>{featureName} hit an unexpected issue</Text>
         <Text style={styles.body}>
           Your session and saved data are safe. Tap below to reload this
@@ -88,21 +91,31 @@ const createStyles = (colors: ThemeColors) =>
     },
     card: {
       width: '100%',
-      backgroundColor: colors.surface,
-      borderRadius: radii.lg,
+      ...hairline.card(colors),
       padding: spacing.xl,
+    },
+    badge: {
+      alignSelf: 'flex-start',
+      backgroundColor: colors.accentSoft,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.accentBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs,
+      marginBottom: spacing.md,
+    },
+    badgeText: {
+      ...typography.caption,
+      fontWeight: '600',
+      color: colors.accentText,
     },
     title: {
-      fontSize: 18,
-      fontWeight: '700',
+      ...typography.heading,
       color: colors.text,
       marginBottom: spacing.xs,
     },
     body: {
-      fontSize: 14,
-      lineHeight: 20,
+      ...typography.body,
       color: colors.textSecondary,
       marginBottom: spacing.lg,
     },

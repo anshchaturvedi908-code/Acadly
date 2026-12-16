@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { StyleSheet, Text, type TextInput, View } from 'react-native';
+import { StyleSheet, type TextInput, View } from 'react-native';
 
 import { useIsOffline } from '@shared/api';
 import { redactErrorForUser, updatePasswordSchema } from '@shared/security';
@@ -14,6 +14,7 @@ import {
 } from '@shared/ui';
 
 import { signOutUser, updateUserPassword } from '../api/authApi';
+import { AuthHeader } from '../components/AuthHeader';
 import { useAuth } from '../context/AuthContext';
 
 export function UpdatePasswordScreen() {
@@ -82,101 +83,79 @@ export function UpdatePasswordScreen() {
     } catch (error) {
       setBannerError(redactErrorForUser(error));
     } finally {
+      // Never trap user in recovery screen if network is offline or recovery token expired
+      clearPasswordRecovery();
       setSigningOut(false);
     }
   };
 
   return (
     <Screen>
-      <View style={styles.header}>
-        <Text style={styles.title} accessibilityRole="header">
-          Choose a new password
-        </Text>
-        <Text style={styles.subtitle}>
-          Complete your password reset before accessing protected routes.
-        </Text>
-      </View>
+      <AuthHeader
+        title="Set a new password"
+        subtitle="Choose a new password with letters and numbers before returning to your sessions."
+      />
 
       {bannerError ? <StatusBanner message={bannerError} tone="error" /> : null}
 
-      <Input
-        label="New Password"
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry={!showPasswords}
-        autoComplete="new-password"
-        textContentType="newPassword"
-        returnKeyType="next"
-        onSubmitEditing={() => confirmRef.current?.focus()}
-        placeholder="At least 8 chars with letters & numbers"
-        error={fieldErrors.password}
-      />
+      <View style={styles.form}>
+        <Input
+          label="New Password"
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry={!showPasswords}
+          autoComplete="new-password"
+          textContentType="newPassword"
+          returnKeyType="next"
+          onSubmitEditing={() => confirmRef.current?.focus()}
+          placeholder="At least 8 chars with letters & numbers"
+          labelActionLabel={showPasswords ? 'Hide' : 'Show'}
+          onLabelActionPress={() => setShowPasswords((prev) => !prev)}
+          error={fieldErrors.password}
+        />
 
-      <Input
-        ref={confirmRef}
-        label="Confirm New Password"
-        value={confirmPassword}
-        onChangeText={setConfirmPassword}
-        secureTextEntry={!showPasswords}
-        autoComplete="new-password"
-        textContentType="newPassword"
-        returnKeyType="done"
-        onSubmitEditing={() => void handleUpdate()}
-        placeholder="Re-enter your new password"
-        error={fieldErrors.confirmPassword}
-      />
+        <Input
+          ref={confirmRef}
+          label="Confirm New Password"
+          value={confirmPassword}
+          onChangeText={setConfirmPassword}
+          secureTextEntry={!showPasswords}
+          autoComplete="new-password"
+          textContentType="newPassword"
+          returnKeyType="done"
+          onSubmitEditing={() => void handleUpdate()}
+          placeholder="Re-enter your new password"
+          error={fieldErrors.confirmPassword}
+        />
 
-      <Button
-        label={showPasswords ? 'Hide Passwords' : 'Show Passwords'}
-        variant="ghost"
-        onPress={() => setShowPasswords((prev) => !prev)}
-        style={styles.togglePasswordButton}
-      />
+        <Button
+          label={
+            isOffline ? 'Offline · Reconnect to Update' : 'Update Password'
+          }
+          loading={submitting}
+          disabled={isOffline || signingOut}
+          onPress={() => void handleUpdate()}
+        />
 
-      <Button
-        label={isOffline ? 'Offline — Reconnect to Update' : 'Update Password'}
-        loading={submitting}
-        disabled={isOffline || signingOut}
-        onPress={() => void handleUpdate()}
-      />
-
-      <Button
-        label="Cancel & Sign Out"
-        variant="ghost"
-        loading={signingOut}
-        disabled={submitting}
-        onPress={() => void handleCancelAndSignOut()}
-        style={styles.cancelButton}
-      />
+        <Button
+          label="Cancel & Sign Out"
+          variant="ghost"
+          loading={signingOut}
+          disabled={submitting}
+          onPress={() => void handleCancelAndSignOut()}
+          style={styles.cancelButton}
+        />
+      </View>
     </Screen>
   );
 }
 
-const createStyles = (colors: ThemeColors) =>
+const createStyles = (_colors: ThemeColors) =>
   StyleSheet.create({
-    header: {
-      marginTop: spacing.lg,
-      marginBottom: spacing.xl,
-    },
-    title: {
-      fontSize: 26,
-      fontWeight: '700',
-      color: colors.text,
-      marginBottom: spacing.xs,
-    },
-    subtitle: {
-      fontSize: 14,
-      lineHeight: 20,
-      color: colors.textSecondary,
-    },
-    togglePasswordButton: {
-      alignSelf: 'flex-end',
-      minHeight: 44,
-      marginTop: -spacing.sm,
-      marginBottom: spacing.sm,
-      paddingHorizontal: spacing.sm,
+    form: {
+      gap: spacing.xs,
     },
     cancelButton: {
-      marginTop: spacing.md,
+      marginTop: spacing.sm,
     },
   });

@@ -12,6 +12,7 @@ import { Appearance, useColorScheme } from 'react-native';
 
 import {
   getThemeColors,
+  hairline,
   lightColors,
   type ResolvedTheme,
   resolveThemeMode,
@@ -21,19 +22,33 @@ import {
 
 const THEME_STORAGE_KEY = 'studysync.theme_mode';
 
+interface ThemeSurfaces {
+  card: ReturnType<typeof hairline.card>;
+  mutedCard: ReturnType<typeof hairline.mutedCard>;
+  divider: ReturnType<typeof hairline.divider>;
+}
+
 interface ThemeContextValue {
   themeMode: ThemeMode;
   resolvedTheme: ResolvedTheme;
   isDark: boolean;
   colors: ThemeColors;
+  surfaces: ThemeSurfaces;
   setThemeMode: (mode: ThemeMode) => void;
 }
+
+const defaultSurfaces: ThemeSurfaces = {
+  card: hairline.card(lightColors),
+  mutedCard: hairline.mutedCard(lightColors),
+  divider: hairline.divider(lightColors),
+};
 
 const ThemeContext = createContext<ThemeContextValue>({
   themeMode: 'system',
   resolvedTheme: 'light',
   isDark: false,
   colors: lightColors,
+  surfaces: defaultSurfaces,
   setThemeMode: () => undefined,
 });
 
@@ -94,6 +109,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       resolvedTheme,
       isDark,
       colors: palette,
+      surfaces: {
+        card: hairline.card(palette),
+        mutedCard: hairline.mutedCard(palette),
+        divider: hairline.divider(palette),
+      },
       setThemeMode,
     }),
     [themeMode, resolvedTheme, isDark, palette, setThemeMode],

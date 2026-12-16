@@ -16,16 +16,26 @@ export {
   fetchPublicProfile,
   fetchPublicProfilesByIds,
   fetchPublicProfilesByNiche,
+  removeProfileAvatar,
+  uploadProfileAvatar,
   upsertMyProfile,
   type PublicProfilesPage,
 } from './api/profileApi';
+export { AuthHeader } from './components/AuthHeader';
+export {
+  type PickedAvatarAsset,
+  ProfilePhotoPicker,
+} from './components/ProfilePhotoPicker';
 export { AuthProvider, useAuth } from './context/AuthContext';
 export {
   useMyProfile,
   usePublicProfile,
   usePublicProfilesByIds,
   usePublicProfilesByNiche,
+  useRemoveAvatar,
   useUpdateProfile,
+  useUploadAvatar,
+  type UploadAvatarInput,
 } from './hooks/useProfile';
 export { ForgotPasswordScreen } from './screens/ForgotPasswordScreen';
 export { ProfileSetupScreen } from './screens/ProfileSetupScreen';

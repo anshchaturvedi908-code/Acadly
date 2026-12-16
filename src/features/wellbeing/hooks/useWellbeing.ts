@@ -51,7 +51,10 @@ export function useSaveWellbeingLog(userId: string | null, days = 14) {
           );
           return {
             logs: nextLogs,
-            daysLogged: nextLogs.length,
+            daysLogged:
+              days === 14
+                ? nextLogs.length
+                : (prev?.daysLogged ?? nextLogs.length),
           };
         },
       );

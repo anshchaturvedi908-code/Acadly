@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "baseUrl": ".",
+    "paths": {
+      "jsr:@supabase/supabase-js@2": ["./node_modules/@supabase/supabase-js/dist/index.d.mts"]
+    }
+  },
+  "include": [
+    "supabase/functions/**/*.ts",
+    "supabase/functions/**/*.d.ts"
+  ]
+}

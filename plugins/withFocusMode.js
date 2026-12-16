@@ -1,18 +1,21 @@
 const {
+  IOSConfig,
   withAndroidManifest,
   withDangerousMod,
   withEntitlementsPlist,
   withMainApplication,
+  withXcodeProject,
 } = require('@expo/config-plugins');
 const fs = require('fs');
 const path = require('path');
 
 /**
  * Expo Config Plugin for StudySync Focus Mode:
- * - Android: declares permissions, <queries>, and FocusMonitorService
- *   (including Android 14+ specialUse foreground service property), copies
- *   Kotlin bridge sources, and registers FocusModePackage in MainApplication.
- * - iOS: adds com.apple.developer.family-controls entitlement and Info.plist keys.
+ * - Android: declares permissions (with maxSdkVersion caps on legacy storage),
+ *   <queries>, disables allowBackup, declares FocusMonitorService (specialUse),
+ *   copies Kotlin bridge sources, and registers FocusModePackage in MainApplication.
+ * - iOS: adds com.apple.developer.family-controls entitlement, copies Swift/ObjC
+ *   bridge sources into ios/<project>/FocusMode, and links them in Xcode target.
  */
 function withFocusMode(config) {
   config = withAndroidManifest(config, (mod) => {
@@ -36,6 +39,17 @@ function withFocusMode(config) {
         manifest['uses-permission'].push({
           $: { 'android:name': permission },
         });
+      }
+    }
+
+    // Cap deprecated external storage permissions cleanly to Android <= 12L (API 32)
+    for (const entry of manifest['uses-permission']) {
+      const name = entry.$?.['android:name'];
+      if (
+        name === 'android.permission.READ_EXTERNAL_STORAGE' ||
+        name === 'android.permission.WRITE_EXTERNAL_STORAGE'
+      ) {
+        entry.$['android:maxSdkVersion'] = '32';
       }
     }
 
@@ -68,6 +82,8 @@ function withFocusMode(config) {
 
     const application = manifest.application?.[0];
     if (application) {
+      application.$ = application.$ || {};
+      application.$['android:allowBackup'] = 'false';
       application.service = application.service || [];
       const serviceName = 'com.studysync.focusmode.FocusMonitorService';
       const existingSvc = application.service.find(
@@ -146,6 +162,51 @@ function withFocusMode(config) {
       return mod;
     },
   ]);
+
+  config = withDangerousMod(config, [
+    'ios',
+    (mod) => {
+      const projectName =
+        IOSConfig.XcodeUtils.getHackyProjectName(mod.modRequest.projectRoot, config);
+      const srcDir = path.join(mod.modRequest.projectRoot, 'modules/focus-mode/ios');
+      const destDir = path.join(
+        mod.modRequest.platformProjectRoot,
+        projectName,
+        'FocusMode',
+      );
+      if (fs.existsSync(srcDir)) {
+        fs.mkdirSync(destDir, { recursive: true });
+        for (const file of fs.readdirSync(srcDir)) {
+          fs.copyFileSync(path.join(srcDir, file), path.join(destDir, file));
+        }
+      }
+      return mod;
+    },
+  ]);
+
+  config = withXcodeProject(config, (mod) => {
+    const project = mod.modResults;
+    const projectName = IOSConfig.XcodeUtils.getProjectName(mod.modRequest.projectRoot);
+    const target = IOSConfig.XcodeUtils.getApplicationNativeTarget({
+      project,
+      projectName,
+    });
+    const groupPath = `${projectName}/FocusMode`;
+
+    IOSConfig.XcodeUtils.ensureGroupRecursively(project, groupPath);
+    for (const filename of ['FocusModeModule.swift', 'FocusModeBridge.m']) {
+      const filepath = path.join(groupPath, filename);
+      if (!project.hasFile(filepath)) {
+        IOSConfig.XcodeUtils.addBuildSourceFileToGroup({
+          filepath,
+          groupName: groupPath,
+          project,
+          targetUuid: target.uuid,
+        });
+      }
+    }
+    return mod;
+  });
 
   config = withEntitlementsPlist(config, (mod) => {
     mod.modResults['com.apple.developer.family-controls'] = true;

@@ -7,7 +7,11 @@ export {
   forgotPasswordSchema,
   isHttpsUrl,
   isTrustedRedirectUri,
+<<<<<<< HEAD
   isUuid,
+=======
+  isValidUuid,
+>>>>>>> 66acf41 (4th commit)
   passwordSchema,
   profileUpdateSchema,
   redactErrorForUser,

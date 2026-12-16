@@ -60,3 +60,19 @@ test('darkColors maintains WCAG AA contrast across text, buttons, and status ban
   assert.ok(contrastRatio(darkColors.successText, darkColors.successSoft) >= 4.5);
   assert.ok(contrastRatio(darkColors.warningText, darkColors.warningSoft) >= 4.5);
 });
+
+test('lightColors maintains WCAG AA contrast across text, buttons, and status banners', () => {
+  assert.ok(contrastRatio(lightColors.text, lightColors.background) >= 4.5);
+  assert.ok(contrastRatio(lightColors.text, lightColors.surface) >= 4.5);
+  assert.ok(contrastRatio(lightColors.textSecondary, lightColors.background) >= 4.5);
+  assert.ok(contrastRatio(lightColors.textSecondary, lightColors.surface) >= 4.5);
+  assert.ok(contrastRatio(lightColors.textMuted, lightColors.background) >= 4.5);
+  assert.ok(contrastRatio(lightColors.textMuted, lightColors.surface) >= 4.5);
+  assert.ok(contrastRatio(lightColors.onPrimary, lightColors.primary) >= 4.5);
+  assert.ok(contrastRatio(lightColors.onDanger, lightColors.danger) >= 4.5);
+  assert.ok(contrastRatio(lightColors.primaryText, lightColors.surface) >= 4.5);
+  assert.ok(contrastRatio(lightColors.primaryText, lightColors.primarySoft) >= 4.5);
+  assert.ok(contrastRatio(lightColors.dangerText, lightColors.dangerSoft) >= 4.5);
+  assert.ok(contrastRatio(lightColors.successText, lightColors.successSoft) >= 4.5);
+  assert.ok(contrastRatio(lightColors.warningText, lightColors.warningSoft) >= 4.5);
+});

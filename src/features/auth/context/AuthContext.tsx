@@ -10,7 +10,8 @@ import React, {
 } from 'react';
 
 import { queryClient, supabase } from '@shared/api';
-import { redactErrorForUser } from '@shared/security';
+import { getClientEnv } from '@shared/config/env';
+import { isTrustedRedirectUri, redactErrorForUser } from '@shared/security';
 
 import { processAuthCallbackUrl } from '../api/authApi';
 
@@ -20,8 +21,10 @@ interface AuthContextValue {
   isPasswordRecovery: boolean;
   userId: string | null;
   authError: string | null;
+  pendingDeepLinkUrl: string | null;
   clearPasswordRecovery: () => void;
   clearAuthError: () => void;
+  clearPendingDeepLink: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -30,11 +33,26 @@ interface AuthProviderProps {
   children: React.ReactNode;
 }
 
+function isProtectedFeatureDeepLink(url: string): boolean {
+  const env = getClientEnv();
+  if (!isTrustedRedirectUri(url, env.appScheme)) {
+    return false;
+  }
+  return (
+    !url.includes('auth/callback') &&
+    !url.includes('+expo-auth-session') &&
+    /(group-study|study-ai|wellbeing|profile)/i.test(url)
+  );
+}
+
 export function AuthProvider({ children }: AuthProviderProps) {
   const [session, setSession] = useState<Session | null>(null);
   const [isInitialized, setIsInitialized] = useState(false);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [pendingDeepLinkUrl, setPendingDeepLinkUrl] = useState<string | null>(
+    null,
+  );
 
   const clearPasswordRecovery = useCallback(() => {
     setIsPasswordRecovery(false);
@@ -44,10 +62,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setAuthError(null);
   }, []);
 
+  const clearPendingDeepLink = useCallback(() => {
+    setPendingDeepLinkUrl(null);
+  }, []);
+
   useEffect(() => {
     let isMounted = true;
 
-    const handleDeepLink = async (url: string | null) => {
+    const handleDeepLink = async (url: string | null): Promise<void> => {
       if (!url) {
         return;
       }
@@ -55,6 +77,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
         const result = await processAuthCallbackUrl(url);
         if (isMounted && result.isRecovery) {
           setIsPasswordRecovery(true);
+        } else if (isMounted && !result.handled && isProtectedFeatureDeepLink(url)) {
+          const { data } = await supabase.auth.getSession();
+          if (isMounted && !data.session?.user?.id) {
+            setPendingDeepLinkUrl(url);
+          }
         }
       } catch (err) {
         if (isMounted) {
@@ -63,20 +90,36 @@ export function AuthProvider({ children }: AuthProviderProps) {
       }
     };
 
-    void Linking.getInitialURL().then((initialUrl) => {
-      void handleDeepLink(initialUrl);
+    // Coordinate initial URL callback & initial session restoration cleanly
+    // before unveiling navigation to avoid Auth flash or startup lockup.
+    void Promise.allSettled([
+      Linking.getInitialURL()
+        .then((initialUrl) => handleDeepLink(initialUrl))
+        .catch((err) => {
+          if (isMounted) {
+            setAuthError(redactErrorForUser(err));
+          }
+        }),
+      supabase.auth
+        .getSession()
+        .then(({ data }) => {
+          if (isMounted) {
+            setSession(data.session ?? null);
+          }
+        })
+        .catch(() => {
+          if (isMounted) {
+            setSession(null);
+          }
+        }),
+    ]).finally(() => {
+      if (isMounted) {
+        setIsInitialized(true);
+      }
     });
 
     const linkingSubscription = Linking.addEventListener('url', ({ url }) => {
       void handleDeepLink(url);
-    });
-
-    void supabase.auth.getSession().then(({ data }) => {
-      if (!isMounted) {
-        return;
-      }
-      setSession(data.session ?? null);
-      setIsInitialized(true);
     });
 
     const {
@@ -92,6 +135,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         setIsPasswordRecovery(true);
       } else if (event === 'SIGNED_OUT') {
         setIsPasswordRecovery(false);
+        setPendingDeepLinkUrl(null);
         queryClient.clear();
       }
     });
@@ -108,18 +152,21 @@ export function AuthProvider({ children }: AuthProviderProps) {
       isInitialized,
       isAuthenticated: Boolean(session?.user?.id),
       isPasswordRecovery,
-      // Expose only the opaque user UUID; never propagate email/phone/metadata
       userId: session?.user?.id ?? null,
       authError,
+      pendingDeepLinkUrl,
       clearPasswordRecovery,
       clearAuthError,
+      clearPendingDeepLink,
     }),
     [
       authError,
       clearAuthError,
       clearPasswordRecovery,
+      clearPendingDeepLink,
       isInitialized,
       isPasswordRecovery,
+      pendingDeepLinkUrl,
       session,
     ],
   );

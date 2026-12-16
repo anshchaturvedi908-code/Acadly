@@ -1,41 +1,96 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ProfileSetupScreen } from '@features/auth';
-import { radii, useTheme } from '@shared/ui';
+import { FeatureErrorBoundary, radii, spacing, useTheme } from '@shared/ui';
 
 import { GroupStudyNavigator } from './GroupStudyNavigator';
 import { StudyAINavigator } from './StudyAINavigator';
-import { WellbeingNavigator } from './WellbeingNavigator';
 import type { AppTabParamList } from './types';
+import { WellbeingNavigator } from './WellbeingNavigator';
 
 const Tab = createBottomTabNavigator<AppTabParamList>();
 
+const FULLSCREEN_CHILD_ROUTES = new Set<string>([
+  'GroupStudyRoom',
+  'StudySessionTimer',
+  'StudyQuiz',
+]);
+
+type TabIconKind = 'group' | 'ai' | 'wellbeing' | 'profile';
+
 function ProfileSettingsRoute() {
-  return <ProfileSetupScreen mode="settings" />;
+  return (
+    <FeatureErrorBoundary featureName="Profile & Privacy">
+      <ProfileSetupScreen mode="settings" />
+    </FeatureErrorBoundary>
+  );
 }
 
-function TabBadgeIcon({
-  glyph,
+/**
+ * Pure React Native geometric glyphs (no external icon-font runtime dependency)
+ * wrapped in an active-pill indicator matching the Warm Stationery palette.
+ */
+function TabPillIcon({
+  kind,
   focused,
   color,
   focusedBg,
+  focusedBorder,
 }: {
-  glyph: string;
+  kind: TabIconKind;
   focused: boolean;
   color: string;
   focusedBg: string;
+  focusedBorder: string;
 }) {
   return (
     <View
       style={[
-        styles.iconBadge,
-        focused && { backgroundColor: focusedBg, borderColor: color },
+        styles.pill,
+        focused && { backgroundColor: focusedBg, borderColor: focusedBorder },
       ]}
     >
-      <Text style={[styles.iconGlyph, { color }]}>{glyph}</Text>
+      <View style={styles.glyphBox}>
+        {kind === 'group' ? (
+          <>
+            <View
+              style={[
+                styles.peerHead,
+                { borderColor: color, backgroundColor: focused ? focusedBg : 'transparent' },
+              ]}
+            />
+            <View style={[styles.peerBody, { borderColor: color }]} />
+            <View style={[styles.leadHead, { borderColor: color }]} />
+            <View style={[styles.leadBody, { borderColor: color }]} />
+          </>
+        ) : null}
+
+        {kind === 'ai' ? (
+          <View style={[styles.aiFrame, { borderColor: color }]}>
+            <View style={[styles.aiSpark, { backgroundColor: color }]} />
+          </View>
+        ) : null}
+
+        {kind === 'wellbeing' ? (
+          <View style={styles.waveRow}>
+            <View style={[styles.waveBar, styles.waveBarSm, { backgroundColor: color }]} />
+            <View style={[styles.waveBar, styles.waveBarMd, { backgroundColor: color }]} />
+            <View style={[styles.waveBar, styles.waveBarLg, { backgroundColor: color }]} />
+            <View style={[styles.waveBar, styles.waveBarSm, { backgroundColor: color }]} />
+          </View>
+        ) : null}
+
+        {kind === 'profile' ? (
+          <View style={styles.profileGlyph}>
+            <View style={[styles.profileHead, { borderColor: color }]} />
+            <View style={[styles.profileShoulders, { borderColor: color }]} />
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -43,25 +98,43 @@ function TabBadgeIcon({
 export function AppNavigator() {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const bottomInset = Math.max(insets.bottom, 6);
+  const bottomInset = Math.max(insets.bottom, spacing.sm);
+
+  const baseTabBarStyle = {
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    backgroundColor: colors.surface,
+    height: 60 + bottomInset,
+    paddingTop: spacing.sm,
+    paddingBottom: bottomInset,
+    elevation: 0,
+    shadowOpacity: 0,
+  };
 
   return (
     <Tab.Navigator
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: colors.primaryText,
-        tabBarInactiveTintColor: colors.textMuted,
-        tabBarStyle: {
-          borderTopColor: colors.border,
-          backgroundColor: colors.surface,
-          height: 56 + bottomInset,
-          paddingTop: 6,
-          paddingBottom: bottomInset,
-        },
-        tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: '600',
-        },
+      screenOptions={({ route }) => {
+        const focusedChild = getFocusedRouteNameFromRoute(route);
+        const hideTabBar = Boolean(
+          focusedChild && FULLSCREEN_CHILD_ROUTES.has(focusedChild),
+        );
+
+        return {
+          headerShown: false,
+          tabBarActiveTintColor: colors.primaryText,
+          tabBarInactiveTintColor: colors.textMuted,
+          tabBarStyle: hideTabBar ? { display: 'none' } : baseTabBarStyle,
+          tabBarLabelStyle: {
+            fontSize: 11,
+            lineHeight: 14,
+            fontWeight: '600',
+            marginTop: 2,
+          },
+          tabBarItemStyle: {
+            paddingHorizontal: 2,
+          },
+          tabBarAllowFontScaling: true,
+        };
       }}
     >
       <Tab.Screen
@@ -70,11 +143,12 @@ export function AppNavigator() {
         options={{
           title: 'Group Study',
           tabBarIcon: ({ focused, color }) => (
-            <TabBadgeIcon
-              glyph="G"
+            <TabPillIcon
+              kind="group"
               focused={focused}
               color={color}
               focusedBg={colors.primarySoft}
+              focusedBorder={colors.primaryBorder}
             />
           ),
         }}
@@ -85,11 +159,12 @@ export function AppNavigator() {
         options={{
           title: 'Study AI',
           tabBarIcon: ({ focused, color }) => (
-            <TabBadgeIcon
-              glyph="AI"
+            <TabPillIcon
+              kind="ai"
               focused={focused}
               color={color}
               focusedBg={colors.primarySoft}
+              focusedBorder={colors.primaryBorder}
             />
           ),
         }}
@@ -100,11 +175,12 @@ export function AppNavigator() {
         options={{
           title: 'Wellbeing',
           tabBarIcon: ({ focused, color }) => (
-            <TabBadgeIcon
-              glyph="W"
+            <TabPillIcon
+              kind="wellbeing"
               focused={focused}
               color={color}
               focusedBg={colors.primarySoft}
+              focusedBorder={colors.primaryBorder}
             />
           ),
         }}
@@ -115,11 +191,12 @@ export function AppNavigator() {
         options={{
           title: 'Profile',
           tabBarIcon: ({ focused, color }) => (
-            <TabBadgeIcon
-              glyph="P"
+            <TabPillIcon
+              kind="profile"
               focused={focused}
               color={color}
               focusedBg={colors.primarySoft}
+              focusedBorder={colors.primaryBorder}
             />
           ),
         }}
@@ -129,17 +206,114 @@ export function AppNavigator() {
 }
 
 const styles = StyleSheet.create({
-  iconBadge: {
-    width: 26,
-    height: 22,
-    borderRadius: radii.sm,
+  pill: {
+    width: 52,
+    height: 28,
+    borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconGlyph: {
-    fontSize: 11,
-    fontWeight: '800',
+  glyphBox: {
+    width: 20,
+    height: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  leadHead: {
+    position: 'absolute',
+    top: 3,
+    left: 3,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    borderWidth: 1.75,
+  },
+  leadBody: {
+    position: 'absolute',
+    bottom: 2,
+    left: 1,
+    width: 11,
+    height: 6,
+    borderTopLeftRadius: 6,
+    borderTopRightRadius: 6,
+    borderWidth: 1.75,
+    borderBottomWidth: 0,
+  },
+  peerHead: {
+    position: 'absolute',
+    top: 4,
+    right: 2,
+    width: 5.5,
+    height: 5.5,
+    borderRadius: 3,
+    borderWidth: 1.5,
+  },
+  peerBody: {
+    position: 'absolute',
+    bottom: 3,
+    right: 1,
+    width: 8,
+    height: 5,
+    borderTopLeftRadius: 5,
+    borderTopRightRadius: 5,
+    borderWidth: 1.5,
+    borderBottomWidth: 0,
+  },
+  aiFrame: {
+    width: 16,
+    height: 16,
+    borderRadius: 4,
+    borderWidth: 1.75,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aiSpark: {
+    width: 6,
+    height: 6,
+    borderRadius: 1,
+    transform: [{ rotate: '45deg' }],
+  },
+  waveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2.5,
+    height: 16,
+  },
+  waveBar: {
+    width: 2.5,
+    borderRadius: 1.5,
+  },
+  waveBarSm: {
+    height: 6,
+  },
+  waveBarMd: {
+    height: 11,
+  },
+  waveBarLg: {
+    height: 15,
+  },
+  profileGlyph: {
+    width: 18,
+    height: 18,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 1,
+  },
+  profileHead: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    borderWidth: 1.75,
+  },
+  profileShoulders: {
+    width: 14,
+    height: 7,
+    borderTopLeftRadius: 7,
+    borderTopRightRadius: 7,
+    borderWidth: 1.75,
+    borderBottomWidth: 0,
   },
 });

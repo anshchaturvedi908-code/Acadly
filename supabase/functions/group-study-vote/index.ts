@@ -1,8 +1,12 @@
 import {
+<<<<<<< HEAD
   handleCorsPreflight,
+=======
+>>>>>>> 66acf41 (4th commit)
   isUuid,
   jsonResponse,
   parseJsonBody,
+  preflightResponse,
 } from '../_shared/cors.ts';
 import { removeLiveKitParticipant } from '../_shared/livekit.ts';
 import { enforceRateLimit } from '../_shared/rateLimit.ts';
@@ -17,12 +21,36 @@ type VotePayload =
   | { action: 'cast'; voteId: string; choice: 'yes' | 'no' }
   | { action: 'resolve'; voteId: string };
 
-const INITIATE_COOLDOWN_MS = 120_000; // 2 minutes per initiator per room
-const VOTE_DURATION_MS = 30_000; // 30-second democratic vote window
+const VOTE_DURATION_MS = 30_000;
+
+interface InitiateVoteRpcResult {
+  vote_id: string;
+  room_id: string;
+  target_user_id: string;
+  status: 'open';
+  yes_count: number;
+  active_member_count: number;
+  expires_at: string;
+}
+
+interface CastVoteRpcResult {
+  vote_id: string;
+  room_id: string;
+  target_user_id: string;
+  status: 'open' | 'passed' | 'expired';
+  yes_count: number;
+  active_member_count: number;
+  expires_at: string;
+  livekit_room_name?: string | null;
+}
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
+<<<<<<< HEAD
     return handleCorsPreflight(req);
+=======
+    return preflightResponse(req);
+>>>>>>> 66acf41 (4th commit)
   }
 
   if (req.method !== 'POST') {
@@ -74,6 +102,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
       const roomId = body.roomId.trim();
       const targetUserId = body.targetUserId.trim();
+<<<<<<< HEAD
 
       if (targetUserId === user.id) {
         return jsonResponse(
@@ -173,24 +202,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
         );
       }
 
+=======
+>>>>>>> 66acf41 (4th commit)
       const expiresAt = new Date(Date.now() + VOTE_DURATION_MS).toISOString();
 
-      const { data: vote, error: insertError } = await adminClient
-        .from('kick_votes')
-        .insert({
-          room_id: roomId,
-          target_user_id: targetUserId,
-          initiator_user_id: user.id,
-          status: 'open',
-          active_member_count: memberIds.length,
-          yes_count: 1,
-          expires_at: expiresAt,
-        })
-        .select(
-          'id, room_id, target_user_id, status, active_member_count, yes_count, expires_at',
-        )
-        .single();
+      const { data: rpcData, error: rpcError } = await adminClient.rpc(
+        'initiate_kick_vote_atomic',
+        {
+          p_room_id: roomId,
+          p_target_user_id: targetUserId,
+          p_initiator_user_id: user.id,
+          p_expires_at: expiresAt,
+        },
+      );
 
+<<<<<<< HEAD
       if (insertError || !vote) {
         if (insertError?.code === '23505') {
           return jsonResponse(
@@ -201,16 +227,28 @@ Deno.serve(async (req: Request): Promise<Response> => {
           );
         }
         return jsonResponse({ error: 'Unable to start vote' }, 500, undefined, req);
+=======
+      if (rpcError || !rpcData) {
+        const msg = rpcError?.message ?? 'Unable to start vote';
+        if (rpcError?.code === '42501') {
+          return jsonResponse({ error: msg }, 403, undefined, req);
+        }
+        if (rpcError?.code === '23505') {
+          return jsonResponse({ error: msg }, 409, undefined, req);
+        }
+        if (rpcError?.code === '54000') {
+          return jsonResponse({ error: msg }, 429, undefined, req);
+        }
+        if (rpcError?.code === 'P0002') {
+          return jsonResponse({ error: msg }, 404, undefined, req);
+        }
+        return jsonResponse({ error: msg }, 400, undefined, req);
+>>>>>>> 66acf41 (4th commit)
       }
 
-      const { error: ballotErr } = await adminClient
-        .from('kick_vote_ballots')
-        .insert({
-          vote_id: vote.id,
-          voter_user_id: user.id,
-          choice: 'yes',
-        });
+      const vote = rpcData as InitiateVoteRpcResult;
 
+<<<<<<< HEAD
       if (ballotErr) {
         await adminClient.from('kick_votes').delete().eq('id', vote.id);
         return jsonResponse({ error: 'Unable to record initial ballot' }, 500, undefined, req);
@@ -242,6 +280,27 @@ Deno.serve(async (req: Request): Promise<Response> => {
         activeMemberCount: vote.active_member_count,
         expiresAt: vote.expires_at,
       }, 200, undefined, req);
+=======
+      // Signal room members without leaking user UUIDs on unauthenticated Broadcast;
+      // members pull sanitized state over membership-verified `get_room_open_vote`.
+      await broadcastRealtimeEvent(`room:${roomId}`, 'kick_vote_refresh', {
+        voteId: vote.vote_id,
+        status: vote.status,
+      });
+
+      return jsonResponse(
+        {
+          voteId: vote.vote_id,
+          status: vote.status,
+          yesCount: vote.yes_count,
+          activeMemberCount: vote.active_member_count,
+          expiresAt: vote.expires_at,
+        },
+        200,
+        undefined,
+        req,
+      );
+>>>>>>> 66acf41 (4th commit)
     }
 
     if (body.action === 'cast') {
@@ -256,14 +315,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
       const voteId = body.voteId.trim();
 
-      const { data: vote } = await adminClient
-        .from('kick_votes')
-        .select(
-          'id, room_id, target_user_id, status, active_member_count, expires_at',
-        )
-        .eq('id', voteId)
-        .maybeSingle();
+      const { data: rpcData, error: rpcError } = await adminClient.rpc(
+        'cast_kick_vote_atomic',
+        {
+          p_vote_id: voteId,
+          p_voter_user_id: user.id,
+          p_choice: choice,
+        },
+      );
 
+<<<<<<< HEAD
       if (!vote || vote.status !== 'open') {
         return jsonResponse({ error: 'Vote is no longer open' }, 409, undefined, req);
       }
@@ -296,9 +357,42 @@ Deno.serve(async (req: Request): Promise<Response> => {
           403,
           undefined,
           req,
-        );
+=======
+      if (rpcError || !rpcData) {
+        const msg = rpcError?.message ?? 'Failed to record vote';
+        if (rpcError?.code === '42501') {
+          return jsonResponse({ error: msg }, 403, undefined, req);
+        }
+        if (rpcError?.code === '23505') {
+          return jsonResponse(
+            { error: 'You have already voted' },
+            409,
+            undefined,
+            req,
+          );
+        }
+        if (rpcError?.code === '54000') {
+          return jsonResponse({ error: msg }, 409, undefined, req);
+        }
+        if (rpcError?.code === 'P0002') {
+          return jsonResponse({ error: msg }, 404, undefined, req);
+        }
+        return jsonResponse({ error: msg }, 500, undefined, req);
       }
 
+      const result = rpcData as CastVoteRpcResult;
+
+      if (result.status === 'expired') {
+        await broadcastRealtimeEvent(
+          `room:${result.room_id}`,
+          'kick_vote_expired',
+          { voteId: result.vote_id },
+>>>>>>> 66acf41 (4th commit)
+        );
+        return jsonResponse({ error: 'Vote has expired' }, 410, undefined, req);
+      }
+
+<<<<<<< HEAD
       const { data: room } = await adminClient
         .from('study_rooms')
         .select('status, active_until')
@@ -416,6 +510,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
             await removeLiveKitParticipant(
               roomInfo.livekit_room_name,
               vote.target_user_id,
+=======
+      if (result.status === 'passed') {
+        if (result.livekit_room_name) {
+          try {
+            await removeLiveKitParticipant(
+              result.livekit_room_name,
+              result.target_user_id,
+>>>>>>> 66acf41 (4th commit)
             );
           } catch (err) {
             console.error(
@@ -426,20 +528,19 @@ Deno.serve(async (req: Request): Promise<Response> => {
         }
 
         await Promise.all([
-          broadcastRealtimeEvent(`room:${vote.room_id}`, 'kick_vote_passed', {
-            voteId: vote.id,
-            targetUserId: vote.target_user_id,
-            targetDisplayName,
-            yesCount,
-            activeMemberCount: vote.active_member_count,
-          }),
           broadcastRealtimeEvent(
-            `room:${vote.room_id}`,
+            `room:${result.room_id}`,
+            'kick_vote_refresh',
+            { voteId: result.vote_id, status: 'passed' },
+          ),
+          broadcastRealtimeEvent(
+            `room:${result.room_id}`,
             'room_members_changed',
-            { roomId: vote.room_id },
+            { roomId: result.room_id },
           ),
         ]);
 
+<<<<<<< HEAD
         return jsonResponse({
           voteId: vote.id,
           status: 'passed',
@@ -474,17 +575,58 @@ Deno.serve(async (req: Request): Promise<Response> => {
         activeMemberCount: vote.active_member_count,
         expiresAt: vote.expires_at,
       }, 200, undefined, req);
+=======
+        return jsonResponse(
+          {
+            voteId: result.vote_id,
+            status: 'passed',
+            yesCount: result.yes_count,
+            activeMemberCount: result.active_member_count,
+          },
+          200,
+          undefined,
+          req,
+        );
+      }
+
+      await broadcastRealtimeEvent(`room:${result.room_id}`, 'kick_vote_refresh', {
+        voteId: result.vote_id,
+        status: 'open',
+      });
+
+      return jsonResponse(
+        {
+          voteId: result.vote_id,
+          status: 'open',
+          yesCount: result.yes_count,
+          activeMemberCount: result.active_member_count,
+          expiresAt: result.expires_at,
+        },
+        200,
+        undefined,
+        req,
+      );
+>>>>>>> 66acf41 (4th commit)
     }
 
     if (body.action === 'resolve') {
       if (!isUuid(body.voteId)) {
+<<<<<<< HEAD
         return jsonResponse({ error: 'Valid voteId is required' }, 400, undefined, req);
+=======
+        return jsonResponse(
+          { error: 'Valid voteId is required' },
+          400,
+          undefined,
+          req,
+        );
+>>>>>>> 66acf41 (4th commit)
       }
       const voteId = body.voteId.trim();
 
       const { data: vote } = await adminClient
         .from('kick_votes')
-        .select('id, room_id, target_user_id, status, expires_at')
+        .select('id, room_id, status, expires_at')
         .eq('id', voteId)
         .maybeSingle();
 
@@ -519,17 +661,31 @@ Deno.serve(async (req: Request): Promise<Response> => {
           await broadcastRealtimeEvent(
             `room:${vote.room_id}`,
             'kick_vote_expired',
-            {
-              voteId: vote.id,
-              targetUserId: vote.target_user_id,
-            },
+            { voteId: vote.id },
           );
         }
 
+<<<<<<< HEAD
         return jsonResponse({ voteId: vote.id, status: 'expired' }, 200, undefined, req);
       }
 
       return jsonResponse({ voteId: vote.id, status: vote.status }, 200, undefined, req);
+=======
+        return jsonResponse(
+          { voteId: vote.id, status: 'expired' },
+          200,
+          undefined,
+          req,
+        );
+      }
+
+      return jsonResponse(
+        { voteId: vote.id, status: vote.status },
+        200,
+        undefined,
+        req,
+      );
+>>>>>>> 66acf41 (4th commit)
     }
 
     return jsonResponse({ error: 'Unsupported action' }, 400, undefined, req);
@@ -538,6 +694,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
       '[group-study-vote] error:',
       err instanceof Error ? err.message : 'unknown',
     );
+<<<<<<< HEAD
     return jsonResponse({ error: 'Internal server error' }, 500, undefined, req);
+=======
+    return jsonResponse(
+      { error: 'Internal server error' },
+      500,
+      undefined,
+      req,
+    );
+>>>>>>> 66acf41 (4th commit)
   }
 });

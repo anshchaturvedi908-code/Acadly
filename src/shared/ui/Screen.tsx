@@ -3,11 +3,15 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  type StyleProp,
   StyleSheet,
   View,
   type ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 
 import { OfflineBanner } from './OfflineBanner';
 import { spacing, type ThemeColors } from './theme';
@@ -16,16 +20,27 @@ import { useThemeStyles } from './ThemeContext';
 interface ScreenProps {
   children: React.ReactNode;
   scrollable?: boolean;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 }
 
+/**
+ * Root screen container applying the Warm Stationery / Quiet Studio canvas,
+ * top offline pill, KeyboardAvoidingView + ScrollView, and SafeArea rhythm.
+ */
 export function Screen({ children, scrollable = true, style }: ScreenProps) {
+  const insets = useSafeAreaInsets();
   const styles = useThemeStyles(createStyles);
+  const bottomPadding = Math.max(insets.bottom + spacing.xl, spacing.xxl);
 
   const content = scrollable ? (
     <ScrollView
-      contentContainerStyle={[styles.scrollContent, style]}
+      contentContainerStyle={[
+        styles.scrollContent,
+        { paddingBottom: bottomPadding },
+        style,
+      ]}
       keyboardShouldPersistTaps="handled"
+      keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
       showsVerticalScrollIndicator={false}
     >
       {children}
@@ -64,6 +79,6 @@ const createStyles = (colors: ThemeColors) =>
     scrollContent: {
       flexGrow: 1,
       paddingHorizontal: spacing.xl,
-      paddingVertical: spacing.xl,
+      paddingTop: spacing.xl,
     },
   });

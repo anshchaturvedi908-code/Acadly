@@ -6,11 +6,26 @@ function shouldRetryRequest(failureCount: number, error: unknown): boolean {
     return false;
   }
 
-  if (error && typeof error === 'object' && 'status' in error) {
-    const status = Number((error as { status: unknown }).status);
-    // Do not retry client, auth, or RLS errors
-    if (status >= 400 && status < 500) {
-      return false;
+  if (error && typeof error === 'object') {
+    if ('status' in error) {
+      const status = Number((error as { status: unknown }).status);
+      // Do not retry client, auth, or RLS errors
+      if (status >= 400 && status < 500) {
+        return false;
+      }
+    }
+
+    // Supabase PostgrestError shapes carry SQLSTATE/PGRST `code` instead of numeric `.status`
+    if ('code' in error && typeof (error as { code: unknown }).code === 'string') {
+      const code = (error as { code: string }).code;
+      if (
+        code.startsWith('PGRST') ||
+        code.startsWith('22') ||
+        code.startsWith('23') ||
+        code.startsWith('42')
+      ) {
+        return false;
+      }
     }
   }
 

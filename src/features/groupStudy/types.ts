@@ -5,12 +5,36 @@ export interface StudyRoomWithHost extends StudyRoomRow {
   host?: PublicProfile | null;
 }
 
+export interface OpenStudyRoomListItem {
+  id: string;
+  title: string;
+  study_niche: StudyNiche;
+  max_participants: number;
+  memberCount: number;
+  hostDisplayName: string;
+  active_until: string | null;
+  created_at: string;
+}
+
+export interface OpenRoomUpdateAlert {
+  roomId: string;
+  studyNiche: StudyNiche;
+  title: string;
+  hostDisplayName: string;
+  memberCount: number;
+  maxParticipants: number;
+}
+
 export type MatchmakingResponse =
   | {
       status: 'matched';
       roomId: string;
+      createdNewRoom?: boolean;
       studyNiche: StudyNiche;
+      study_niche?: StudyNiche;
+      title?: string;
       memberCount: number;
+      maxParticipants?: number;
     }
   | {
       status: 'waiting';
@@ -20,10 +44,18 @@ export type MatchmakingResponse =
       neededCount: number;
     };
 
+export type MatchmakingHeartbeatResponse = {
+  status: 'idle' | 'waiting' | 'matched' | 'cancelled';
+  studyNiche: StudyNiche | null;
+  matchedRoomId: string | null;
+  waitingCount: number;
+};
+
 export interface LiveKitCredentials {
   token: string;
   livekitUrl: string;
   roomName: string;
+  ttlSeconds?: number;
 }
 
 export interface ActiveKickVote {

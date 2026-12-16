@@ -47,6 +47,7 @@ export type MatchmakingQueueRow = {
   status: 'waiting' | 'matched' | 'cancelled';
   matched_room_id: string | null;
   enqueued_at: string;
+  last_heartbeat_at: string;
   updated_at: string;
 };
 
@@ -118,7 +119,8 @@ export type FocusModePreferencesRow = {
 
 export type StudyAIMessageRow = {
   id: string;
-  session_id: string;
+  session_id: string | null;
+  thread_id: string | null;
   user_id: string;
   role: 'user' | 'assistant';
   content: string;
@@ -171,6 +173,7 @@ export type CounselorRow = {
   next_available_slot: string;
   bio: string;
   verified: boolean;
+  is_demo: boolean;
   created_at: string;
 };
 
@@ -182,6 +185,8 @@ export type CounselorBookingRow = {
   preferred_language: string;
   session_mode: 'video' | 'audio';
   status: 'requested' | 'confirmed' | 'cancelled';
+  requested_date: string;
+  confirmed_at: string | null;
   created_at: string;
 };
 
@@ -201,6 +206,12 @@ export type Database = {
           study_niche?: StudyNiche | null;
           avatar_url?: string | null;
         };
+        Relationships: [];
+      };
+      public_profile_cards: {
+        Row: PublicProfile;
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
         Relationships: [];
       };
       study_rooms: {
@@ -323,10 +334,12 @@ export type Database = {
         Row: StudyAIMessageRow;
         Insert: {
           id?: string;
-          session_id: string;
+          session_id?: string | null;
+          thread_id?: string | null;
           user_id: string;
           role: 'user' | 'assistant';
           content: string;
+          created_at?: string;
         };
         Update: Record<string, never>;
         Relationships: [];
@@ -410,13 +423,10 @@ export type Database = {
         Row: PublicProfile;
         Relationships: [];
       };
-      room_kick_votes_public: {
-        Row: RoomKickVotePublicRow;
-        Relationships: [];
-      };
     };
     Functions: {
       abandon_study_session: {
+<<<<<<< HEAD
         Args: {
           p_session_id: string;
         };
@@ -425,6 +435,64 @@ export type Database = {
       get_my_profile: {
         Args: Record<string, never>;
         Returns: ProfileRow[];
+=======
+        Args: { p_session_id: string };
+        Returns: undefined;
+      };
+      finish_study_session_timer: {
+        Args: { p_session_id: string };
+        Returns: { id: string; status: string };
+      };
+      get_room_open_vote: {
+        Args: { p_room_id: string };
+        Returns: RoomKickVotePublicRow[];
+      };
+      get_open_study_rooms: {
+        Args: { p_niche?: StudyNiche };
+        Returns: Array<{
+          id: string;
+          title: string;
+          study_niche: StudyNiche;
+          max_participants: number;
+          member_count: number;
+          host_display_name: string;
+          active_until: string | null;
+          created_at: string;
+        }>;
+      };
+      matchmake_niche_room: {
+        Args: { p_user_id: string };
+        Returns: unknown;
+      };
+      join_open_study_room: {
+        Args: { p_user_id: string; p_room_id: string };
+        Returns: unknown;
+      };
+      leave_study_room: {
+        Args: { p_user_id: string; p_room_id: string };
+        Returns: undefined;
+      };
+      heartbeat_matchmaking_queue: {
+        Args: { p_user_id: string };
+        Returns: unknown;
+      };
+      check_rate_limit: {
+        Args: {
+          p_user_id: string;
+          p_endpoint: string;
+          p_max_requests: number;
+          p_window_seconds: number;
+        };
+        Returns: unknown;
+      };
+      refund_rate_limit: {
+        Args: { p_user_id: string; p_endpoint: string };
+        Returns: undefined;
+      };
+      cleanup_expired_state: {
+        Args: Record<string, never>;
+        Returns: unknown;
+>>>>>>> 66acf41 (4th commit)
       };
     };
     Enums: {

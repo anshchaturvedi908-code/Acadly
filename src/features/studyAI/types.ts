@@ -83,3 +83,20 @@ export interface QuizSubmissionResult {
 }
 
 export type FocusPreferences = FocusModePreferencesRow;
+
+export type TutorThreadTarget =
+  | { sessionId: string; threadId?: undefined }
+  | { threadId: string; sessionId?: undefined };
+
+export interface TutorChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  created_at: string;
+}
+
+export interface AskStudyTutorResponse {
+  reply: string;
+  sessionId: string | null;
+  threadId: string | null;
+}

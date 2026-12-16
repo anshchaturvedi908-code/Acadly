@@ -21,6 +21,38 @@ WebBrowser.maybeCompleteAuthSession();
 
 export type OAuthProvider = 'google' | 'apple';
 
+export interface AuthProviderAvailability {
+  google: boolean;
+  apple: boolean;
+}
+
+export async function fetchAuthProviderAvailability(): Promise<AuthProviderAvailability> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 4000);
+  try {
+    const env = getClientEnv();
+    const res = await fetch(`${env.supabaseUrl}/auth/v1/settings`, {
+      method: 'GET',
+      headers: { apikey: env.supabaseAnonKey },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      return { google: false, apple: false };
+    }
+    const data = (await res.json()) as {
+      external?: { google?: unknown; apple?: unknown };
+    };
+    return {
+      google: data?.external?.google === true,
+      apple: data?.external?.apple === true,
+    };
+  } catch {
+    return { google: false, apple: false };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 export interface SignUpResult {
   requiresEmailConfirmation: boolean;
 }
@@ -124,6 +156,18 @@ function isRecoveryCallbackUrl(url: string): boolean {
  * Completes a Supabase Auth session from an OAuth, email-confirmation, OTP
  * `token_hash`, or password-recovery callback URL safely and idempotently.
  */
+function isRecoveryCallbackUrl(url: string): boolean {
+  try {
+    const parsedUrl = new URL(url);
+    const hashParams = new URLSearchParams(parsedUrl.hash.replace(/^#/, ''));
+    const callbackType =
+      parsedUrl.searchParams.get('type') ?? hashParams.get('type');
+    return callbackType === 'recovery';
+  } catch {
+    return false;
+  }
+}
+
 export async function processAuthCallbackUrl(
   url: string,
 ): Promise<AuthCallbackResult> {
@@ -241,6 +285,11 @@ export async function signInWithOAuthProvider(
 
   const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
   if (result.type !== 'success' || !result.url) {
+    // On Android Custom Tabs, Linking listener may process redirect before browser resolves
+    const { data: sessionCheck } = await supabase.auth.getSession();
+    if (sessionCheck.session?.user?.id) {
+      return { cancelled: false };
+    }
     return { cancelled: true };
   }
 

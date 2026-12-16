@@ -1,14 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { useIsOffline } from '@shared/api';
 import {
+  isHttpsUrl,
   profileUpdateSchema,
   redactErrorForUser,
   type StudyNiche,
 } from '@shared/security';
 import {
   Button,
+  hairline,
   Input,
   NicheSelector,
   radii,
@@ -16,30 +18,30 @@ import {
   spacing,
   StatusBanner,
   type ThemeColors,
-  type ThemeMode,
-  useTheme,
+  ThemeToggleBar,
+  typography,
   useThemeStyles,
 } from '@shared/ui';
 
 import { signOutUser } from '../api/authApi';
+import { AuthHeader } from '../components/AuthHeader';
+import { ProfilePhotoPicker } from '../components/ProfilePhotoPicker';
 import { useAuth } from '../context/AuthContext';
-import { useMyProfile, useUpdateProfile } from '../hooks/useProfile';
+import {
+  useMyProfile,
+  useRemoveAvatar,
+  useUpdateProfile,
+  useUploadAvatar,
+} from '../hooks/useProfile';
 
 interface ProfileSetupScreenProps {
   mode?: 'onboarding' | 'settings';
 }
 
-const THEME_OPTIONS: ReadonlyArray<{ id: ThemeMode; label: string }> = [
-  { id: 'system', label: 'System' },
-  { id: 'light', label: 'Light' },
-  { id: 'dark', label: 'Dark' },
-];
-
 export function ProfileSetupScreen({
   mode = 'onboarding',
 }: ProfileSetupScreenProps) {
   const styles = useThemeStyles(createStyles);
-  const { themeMode, resolvedTheme, setThemeMode } = useTheme();
   const isOffline = useIsOffline();
   const { userId } = useAuth();
   const {
@@ -48,14 +50,15 @@ export function ProfileSetupScreen({
     refetch: refetchProfile,
   } = useMyProfile(userId);
   const updateProfile = useUpdateProfile(userId ?? '');
+  const uploadAvatar = useUploadAvatar(userId);
+  const removeAvatar = useRemoveAvatar(userId);
 
   const [displayName, setDisplayName] = useState('');
   const [studyNiche, setStudyNiche] = useState<StudyNiche | null>(null);
-  const [avatarUrl, setAvatarUrl] = useState('');
+  const [stripImageFailed, setStripImageFailed] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{
     display_name?: string;
     study_niche?: string;
-    avatar_url?: string;
   }>({});
   const [banner, setBanner] = useState<{
     message: string;
@@ -63,25 +66,46 @@ export function ProfileSetupScreen({
   } | null>(null);
   const [signingOut, setSigningOut] = useState(false);
 
-  const isDirtyRef = useRef(false);
-  const hydratedStampRef = useRef<string | null>(null);
+  const hydratedValuesRef = useRef<{
+    stamp: string;
+    displayName: string;
+    studyNiche: StudyNiche | null;
+  } | null>(null);
+
+  useEffect(() => {
+    setStripImageFailed(false);
+  }, [profile?.avatar_url]);
 
   useEffect(() => {
     if (!profile) {
       return;
     }
     const stamp = `${profile.id}:${profile.updated_at}`;
-    if (isDirtyRef.current || hydratedStampRef.current === stamp) {
+    const prev = hydratedValuesRef.current;
+    const hasUnsavedChanges =
+      prev !== null &&
+      prev.stamp.startsWith(`${profile.id}:`) &&
+      (displayName !== prev.displayName || studyNiche !== prev.studyNiche);
+
+    if (hasUnsavedChanges || prev?.stamp === stamp) {
       return;
     }
-    hydratedStampRef.current = stamp;
-    setDisplayName(profile.display_name ?? '');
-    setStudyNiche(profile.study_niche ?? null);
-    setAvatarUrl(profile.avatar_url ?? '');
-  }, [profile]);
+
+    const nextDisplayName = profile.display_name ?? '';
+    const nextNiche = profile.study_niche ?? null;
+    hydratedValuesRef.current = {
+      stamp,
+      displayName: nextDisplayName,
+      studyNiche: nextNiche,
+    };
+    setDisplayName(nextDisplayName);
+    setStudyNiche(nextNiche);
+  }, [displayName, profile, studyNiche]);
+
+  const photoBusy = uploadAvatar.isPending || removeAvatar.isPending;
 
   const handleSave = async () => {
-    if (!userId || updateProfile.isPending || isOffline) {
+    if (!userId || updateProfile.isPending || photoBusy || isOffline) {
       return;
     }
 
@@ -89,14 +113,12 @@ export function ProfileSetupScreen({
     const parsed = profileUpdateSchema.safeParse({
       display_name: displayName,
       study_niche: studyNiche,
-      avatar_url: avatarUrl.trim().length > 0 ? avatarUrl.trim() : null,
     });
 
     if (!parsed.success) {
       const nextErrors: {
         display_name?: string;
         study_niche?: string;
-        avatar_url?: string;
       } = {};
       for (const issue of parsed.error.issues) {
         const key = issue.path[0] as keyof typeof nextErrors;
@@ -110,8 +132,12 @@ export function ProfileSetupScreen({
 
     setFieldErrors({});
     try {
-      await updateProfile.mutateAsync(parsed.data);
-      isDirtyRef.current = false;
+      const saved = await updateProfile.mutateAsync(parsed.data);
+      hydratedValuesRef.current = {
+        stamp: `${saved.id}:${saved.updated_at}`,
+        displayName: saved.display_name ?? '',
+        studyNiche: saved.study_niche ?? null,
+      };
       if (mode === 'settings') {
         setBanner({
           tone: 'success',
@@ -144,19 +170,66 @@ export function ProfileSetupScreen({
   };
 
   const isOnboarding = mode === 'onboarding';
+  const resolvedName = displayName.trim() || 'StudySync Member';
+  const avatarInitial = resolvedName.slice(0, 1).toUpperCase();
+  const currentAvatarUrl = profile?.avatar_url ?? null;
+  const safeStripAvatarUrl =
+    !stripImageFailed && isHttpsUrl(currentAvatarUrl)
+      ? currentAvatarUrl.trim()
+      : null;
 
   return (
     <Screen>
-      <View style={styles.header}>
-        <Text style={styles.title} accessibilityRole="header">
-          {isOnboarding ? 'Complete your profile' : 'Profile & Privacy'}
-        </Text>
-        <Text style={styles.subtitle}>
-          {isOnboarding
-            ? 'Choose your display name and study niche to unlock StudySync rooms and AI tutoring.'
-            : 'Manage what appears in public_profiles. Email and auth metadata are never exposed.'}
-        </Text>
-      </View>
+      {isOnboarding ? (
+        <AuthHeader
+          compactTop
+          title="Set up your studio profile"
+          subtitle="Peers only see your display name, study niche, and avatar."
+        />
+      ) : (
+        <View style={styles.settingsHeader}>
+          <Text style={styles.settingsTitle} accessibilityRole="header">
+            Profile & Privacy
+          </Text>
+          <Text style={styles.settingsSubtitle}>
+            Account preferences and public room identity.
+          </Text>
+        </View>
+      )}
+
+      {!isOnboarding ? (
+        <View style={styles.identityStrip}>
+          {safeStripAvatarUrl ? (
+            <Image
+              source={{ uri: safeStripAvatarUrl }}
+              style={styles.stripAvatarImage}
+              resizeMode="cover"
+              onError={() => setStripImageFailed(true)}
+            />
+          ) : (
+            <View style={styles.monogramCircle}>
+              <Text style={styles.monogramText}>{avatarInitial}</Text>
+            </View>
+          )}
+          <View style={styles.identityMeta}>
+            <Text
+              style={styles.identityName}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
+              {resolvedName}
+            </Text>
+            <Text style={styles.identityNote}>
+              Public profile · Email kept private
+            </Text>
+          </View>
+          {studyNiche ? (
+            <View style={styles.nichePill}>
+              <Text style={styles.nichePillText}>{studyNiche}</Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
 
       {isProfileError ? (
         <View style={styles.errorBox}>
@@ -177,125 +250,281 @@ export function ProfileSetupScreen({
         <StatusBanner message={banner.message} tone={banner.tone} />
       ) : null}
 
-      <Input
-        label="Display Name"
-        value={displayName}
-        onChangeText={(value) => {
-          isDirtyRef.current = true;
-          setDisplayName(value);
-        }}
-        placeholder="How peers see you in study rooms"
-        error={fieldErrors.display_name}
-      />
+      <Text style={styles.sectionHeading}>Public Identity</Text>
+      <View style={styles.groupCard}>
+        <View style={styles.groupSection}>
+          <ProfilePhotoPicker
+            avatarUrl={currentAvatarUrl}
+            displayName={displayName}
+            isUploading={photoBusy}
+            disabled={!userId || updateProfile.isPending || signingOut || isOffline}
+            onBeforeAction={() => setBanner(null)}
+            onSelectPhoto={async ({ fileUri, mimeType }) => {
+              await uploadAvatar.mutateAsync({ fileUri, mimeType });
+            }}
+            onRemovePhoto={async () => {
+              await removeAvatar.mutateAsync();
+            }}
+            onSuccessMessage={(message) =>
+              setBanner({
+                tone: 'success',
+                message,
+              })
+            }
+          />
+        </View>
+        <View style={styles.hairline} />
+        <View style={styles.groupSection}>
+          <Input
+            label="Display Name"
+            value={displayName}
+            onChangeText={setDisplayName}
+            returnKeyType="done"
+            onSubmitEditing={() => void handleSave()}
+            placeholder="How peers see you in study rooms"
+            error={fieldErrors.display_name}
+            containerStyle={styles.groupedInput}
+          />
+        </View>
+      </View>
 
-      <NicheSelector
-        value={studyNiche}
-        onChange={(nextNiche) => {
-          isDirtyRef.current = true;
-          setStudyNiche(nextNiche);
-        }}
-        error={fieldErrors.study_niche}
-      />
+      <Text style={styles.sectionHeading}>Study Niche</Text>
+      <View style={styles.groupCard}>
+        <View style={styles.nicheIntroRow}>
+          <Text style={styles.rowTitle}>Peer Matchmaking Track</Text>
+          <Text style={styles.rowSubtitle}>
+            Groups match learners who share the exact track selected below.
+          </Text>
+        </View>
+        <View style={styles.hairline} />
+        <View style={styles.groupSection}>
+          <NicheSelector
+            variant="grid"
+            hideLabel
+            value={studyNiche}
+            onChange={setStudyNiche}
+            error={fieldErrors.study_niche}
+          />
+        </View>
+      </View>
 
-      <Input
-        label="Avatar URL (optional)"
-        value={avatarUrl}
-        onChangeText={(value) => {
-          isDirtyRef.current = true;
-          setAvatarUrl(value);
-        }}
-        autoCapitalize="none"
-        keyboardType="url"
-        placeholder="https://..."
-        helperText="Must use HTTPS."
-        error={fieldErrors.avatar_url}
-      />
+      <Text style={styles.sectionHeading}>Studio Appearance</Text>
+      <View style={[styles.groupCard, styles.groupSection]}>
+        <ThemeToggleBar embedded />
+      </View>
 
       {!isOnboarding ? (
-        <View style={styles.appearanceCard}>
-          <View style={styles.appearanceHeader}>
-            <Text style={styles.appearanceTitle}>Appearance</Text>
-            <Text style={styles.appearanceMeta}>
-              {themeMode === 'system'
-                ? `Following system (${resolvedTheme})`
-                : `${resolvedTheme === 'dark' ? 'Dark' : 'Light'} theme`}
-            </Text>
+        <>
+          <Text style={styles.sectionHeading}>Privacy & Data</Text>
+          <View style={styles.groupCard}>
+            <View style={styles.settingsRow}>
+              <View style={styles.rowCopy}>
+                <Text style={styles.rowTitle}>Public profile fields</Text>
+                <Text style={styles.rowSubtitle}>
+                  Display name, study niche, and profile photo
+                </Text>
+              </View>
+              <Text style={styles.rowValue}>Room Peers</Text>
+            </View>
+
+            <View style={styles.hairline} />
+
+            <View style={styles.settingsRow}>
+              <View style={styles.rowCopy}>
+                <Text style={styles.rowTitle}>Email & auth metadata</Text>
+                <Text style={styles.rowSubtitle}>
+                  Excluded from peer tables and room views
+                </Text>
+              </View>
+              <View style={styles.statusPill}>
+                <Text style={styles.statusPillText}>Private</Text>
+              </View>
+            </View>
+
+            <View style={styles.hairline} />
+
+            <View style={styles.settingsRow}>
+              <View style={styles.rowCopy}>
+                <Text style={styles.rowTitle}>Wellbeing entries</Text>
+                <Text style={styles.rowSubtitle}>
+                  Stored under strict per-owner access controls
+                </Text>
+              </View>
+              <View style={styles.statusPill}>
+                <Text style={styles.statusPillText}>Owner Only</Text>
+              </View>
+            </View>
           </View>
-          <View
-            style={styles.themeRow}
-            accessibilityRole="radiogroup"
-            accessibilityLabel="App appearance theme"
-          >
-            {THEME_OPTIONS.map((option) => {
-              const selected = themeMode === option.id;
-              return (
-                <Pressable
-                  key={option.id}
-                  accessibilityRole="radio"
-                  accessibilityLabel={`${option.label} theme`}
-                  accessibilityState={{ selected }}
-                  onPress={() => setThemeMode(option.id)}
-                  style={[
-                    styles.themeChip,
-                    selected && styles.themeChipSelected,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.themeChipText,
-                      selected && styles.themeChipTextSelected,
-                    ]}
-                  >
-                    {option.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
+        </>
       ) : null}
 
-      <Button
-        label={
-          isOffline
-            ? 'Offline — Reconnect to Save'
-            : isOnboarding
-              ? 'Continue to StudySync'
-              : 'Save Profile'
-        }
-        loading={updateProfile.isPending}
-        disabled={signingOut || isOffline}
-        onPress={() => void handleSave()}
-      />
+      <View style={styles.actionsBlock}>
+        <Button
+          label={
+            isOffline
+              ? 'Offline · Reconnect to Save'
+              : isOnboarding
+                ? 'Continue to StudySync'
+                : 'Save Profile'
+          }
+          loading={updateProfile.isPending}
+          disabled={signingOut || photoBusy || isOffline}
+          onPress={() => void handleSave()}
+        />
 
-      <Button
-        label="Sign Out"
-        variant="secondary"
-        loading={signingOut}
-        disabled={updateProfile.isPending}
-        onPress={() => void handleSignOut()}
-        style={styles.signOutButton}
-      />
+        <Button
+          label="Sign Out"
+          variant="secondary"
+          loading={signingOut}
+          disabled={updateProfile.isPending || photoBusy}
+          onPress={() => void handleSignOut()}
+        />
+      </View>
     </Screen>
   );
 }
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    header: {
-      marginTop: spacing.md,
-      marginBottom: spacing.xl,
+    settingsHeader: {
+      marginTop: spacing.xs,
+      marginBottom: spacing.lg,
     },
-    title: {
-      fontSize: 26,
-      fontWeight: '700',
+    settingsTitle: {
+      ...typography.title,
       color: colors.text,
       marginBottom: spacing.xs,
     },
-    subtitle: {
+    settingsSubtitle: {
+      ...typography.body,
       fontSize: 14,
-      lineHeight: 20,
       color: colors.textSecondary,
+    },
+    identityStrip: {
+      ...hairline.card(colors),
+      flexDirection: 'row',
+      alignItems: 'center',
+      padding: spacing.lg,
+      marginBottom: spacing.xl,
+      gap: spacing.md,
+    },
+    monogramCircle: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      backgroundColor: colors.primarySoft,
+      borderWidth: 1,
+      borderColor: colors.primaryBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    stripAvatarImage: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      backgroundColor: colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    monogramText: {
+      fontSize: 18,
+      fontWeight: '700',
+      color: colors.primaryText,
+    },
+    identityMeta: {
+      flex: 1,
+      gap: 2,
+    },
+    identityName: {
+      ...typography.subheading,
+      color: colors.text,
+    },
+    identityNote: {
+      ...typography.caption,
+      color: colors.textSecondary,
+      fontWeight: '400',
+    },
+    nichePill: {
+      backgroundColor: colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs,
+    },
+    nichePillText: {
+      ...typography.caption,
+      fontWeight: '600',
+      color: colors.text,
+    },
+    sectionHeading: {
+      ...typography.caption,
+      fontWeight: '600',
+      color: colors.textSecondary,
+      letterSpacing: 0.4,
+      marginBottom: spacing.sm,
+      marginLeft: spacing.xs,
+    },
+    groupCard: {
+      ...hairline.card(colors),
+      marginBottom: spacing.xl,
+      overflow: 'hidden',
+    },
+    groupSection: {
+      padding: spacing.lg,
+    },
+    groupedInput: {
+      marginBottom: 0,
+    },
+    hairline: {
+      ...hairline.divider(colors),
+    },
+    nicheIntroRow: {
+      minHeight: 52,
+      justifyContent: 'center',
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      gap: 2,
+    },
+    settingsRow: {
+      minHeight: 56,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      gap: spacing.md,
+    },
+    rowCopy: {
+      flex: 1,
+      gap: 2,
+    },
+    rowTitle: {
+      ...typography.subheading,
+      fontSize: 14,
+      color: colors.text,
+    },
+    rowSubtitle: {
+      ...typography.caption,
+      color: colors.textSecondary,
+      fontWeight: '400',
+    },
+    rowValue: {
+      ...typography.caption,
+      color: colors.textSecondary,
+    },
+    statusPill: {
+      backgroundColor: colors.primarySoft,
+      borderWidth: 1,
+      borderColor: colors.primaryBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
+    },
+    statusPillText: {
+      ...typography.caption,
+      fontWeight: '600',
+      color: colors.primaryText,
     },
     errorBox: {
       marginBottom: spacing.sm,
@@ -303,59 +532,8 @@ const createStyles = (colors: ThemeColors) =>
     retryButton: {
       marginBottom: spacing.md,
     },
-    appearanceCard: {
-      backgroundColor: colors.surface,
-      borderRadius: radii.lg,
-      padding: spacing.lg,
-      borderWidth: 1,
-      borderColor: colors.border,
-      marginBottom: spacing.lg,
-    },
-    appearanceHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      marginBottom: spacing.sm,
+    actionsBlock: {
       gap: spacing.sm,
-    },
-    appearanceTitle: {
-      fontSize: 14,
-      fontWeight: '700',
-      color: colors.text,
-    },
-    appearanceMeta: {
-      fontSize: 12,
-      color: colors.textSecondary,
-    },
-    themeRow: {
-      flexDirection: 'row',
-      gap: spacing.sm,
-    },
-    themeChip: {
-      flex: 1,
-      minHeight: 44,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderRadius: radii.md,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.background,
-      paddingHorizontal: spacing.sm,
-    },
-    themeChipSelected: {
-      backgroundColor: colors.primarySoft,
-      borderColor: colors.primaryText,
-    },
-    themeChipText: {
-      fontSize: 13,
-      fontWeight: '600',
-      color: colors.textSecondary,
-    },
-    themeChipTextSelected: {
-      color: colors.primaryText,
-      fontWeight: '700',
-    },
-    signOutButton: {
-      marginTop: spacing.md,
+      marginTop: spacing.xs,
     },
   });

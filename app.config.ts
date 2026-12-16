@@ -1,5 +1,7 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
+const easProjectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID?.trim();
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'StudySync',
@@ -34,15 +36,28 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   plugins: [
     'expo-secure-store',
     'expo-web-browser',
+    [
+      'expo-image-picker',
+      {
+        photosPermission:
+          'StudySync needs access to your photos so you can set a profile picture.',
+        cameraPermission:
+          'StudySync needs camera access so you can take a profile picture.',
+      },
+    ],
     ['@livekit/react-native-expo-plugin', { android: { audioType: 'communication' } }],
     './plugins/withFocusMode',
   ],
   experiments: {
     tsconfigPaths: true,
   },
-  extra: {
-    eas: {
-      projectId: process.env.EXPO_PUBLIC_EAS_PROJECT_ID ?? '',
-    },
-  },
+  ...(easProjectId
+    ? {
+        extra: {
+          eas: {
+            projectId: easProjectId,
+          },
+        },
+      }
+    : {}),
 });

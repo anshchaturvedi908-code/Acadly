@@ -7,11 +7,14 @@ import { useIsOffline } from '@shared/api';
 import { redactErrorForUser } from '@shared/security';
 import {
   Button,
+  hairline,
+  PressableScale,
   radii,
   Screen,
   spacing,
   StatusBanner,
   type ThemeColors,
+  typography,
   useTheme,
   useThemeStyles,
 } from '@shared/ui';
@@ -24,6 +27,9 @@ import { ESSENTIAL_APPS } from '../native/FocusModeBridge';
 import type { StudyAIStackParamList } from '../../../navigation/types';
 
 type Props = NativeStackScreenProps<StudyAIStackParamList, 'FocusWhitelist'>;
+
+const LOCKED_APPS = ESSENTIAL_APPS.filter((app) => app.locked);
+const OPTIONAL_APPS = ESSENTIAL_APPS.filter((app) => !app.locked);
 
 export function FocusWhitelistScreen({ navigation }: Props) {
   const { colors } = useTheme();
@@ -45,26 +51,41 @@ export function FocusWhitelistScreen({ navigation }: Props) {
     tone: 'error' | 'success';
   } | null>(null);
 
-  const isDirtyRef = useRef(false);
-  const hydratedStampRef = useRef<string | null>(null);
+  const hydratedSnapshotRef = useRef<{
+    stamp: string;
+    apps: string[];
+    strict: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (!prefs) {
       return;
     }
-    if (isDirtyRef.current || hydratedStampRef.current === prefs.updated_at) {
+    const prev = hydratedSnapshotRef.current;
+    if (prev?.stamp === prefs.updated_at) {
       return;
     }
-    hydratedStampRef.current = prefs.updated_at;
+    const isDirty =
+      prev !== null &&
+      (strictMode !== prev.strict ||
+        JSON.stringify([...selectedApps].sort()) !==
+          JSON.stringify([...prev.apps].sort()));
+    if (isDirty) {
+      return;
+    }
+    hydratedSnapshotRef.current = {
+      stamp: prefs.updated_at,
+      apps: prefs.whitelisted_apps,
+      strict: prefs.strict_mode_enabled,
+    };
     setSelectedApps(prefs.whitelisted_apps);
     setStrictMode(prefs.strict_mode_enabled);
-  }, [prefs]);
+  }, [prefs, selectedApps, strictMode]);
 
   const toggleApp = (id: string, locked?: boolean) => {
     if (locked) {
       return;
     }
-    isDirtyRef.current = true;
     setSelectedApps((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
@@ -76,11 +97,15 @@ export function FocusWhitelistScreen({ navigation }: Props) {
     }
     setBanner(null);
     try {
-      await updatePrefs.mutateAsync({
+      const saved = await updatePrefs.mutateAsync({
         whitelistedApps: selectedApps,
         strictModeEnabled: strictMode,
       });
-      isDirtyRef.current = false;
+      hydratedSnapshotRef.current = {
+        stamp: saved.updated_at,
+        apps: saved.whitelisted_apps,
+        strict: saved.strict_mode_enabled,
+      };
       setBanner({
         tone: 'success',
         message: 'Focus Mode whitelist updated.',
@@ -104,83 +129,115 @@ export function FocusWhitelistScreen({ navigation }: Props) {
   return (
     <Screen>
       <View style={styles.headerRow}>
-        <Text style={styles.title} accessibilityRole="header">
-          Allowed Apps in Focus Mode
-        </Text>
+        <View style={styles.headerCopy}>
+          <Text style={styles.title} accessibilityRole="header">
+            Allowed Apps
+          </Text>
+          <Text style={styles.subtitle}>
+            Utilities enabled below remain reachable during active study timers.
+          </Text>
+        </View>
         <Button label="Back" variant="ghost" onPress={goBackSafe} />
       </View>
-      <Text style={styles.subtitle}>
-        Only essential utilities selected below remain accessible during an
-        active study session. All other apps trigger an immediate redirect.
-      </Text>
 
       {banner ? (
         <StatusBanner message={banner.message} tone={banner.tone} />
       ) : null}
 
+      <Text style={styles.sectionLabel}>Restriction Policy</Text>
       <View style={styles.card}>
-        <View style={styles.switchRow}>
-          <View style={styles.switchTextWrap}>
-            <Text style={styles.appLabel}>Strict App Blocking</Text>
-            <Text style={styles.appDescription}>
-              Automatically enforce OS-level app restriction whenever you start
-              a Study AI timer.
+        <PressableScale
+          accessibilityRole="switch"
+          accessibilityLabel="Strict App Blocking"
+          accessibilityState={{ checked: strictMode }}
+          onPress={() => setStrictMode((prev) => !prev)}
+          scaleTo={0.99}
+          style={styles.toggleRow}
+        >
+          <View style={styles.rowTextWrap}>
+            <Text style={styles.rowLabel}>Strict App Blocking</Text>
+            <Text style={styles.rowDescription}>
+              Automatically shield non-whitelisted apps while the focus timer
+              runs.
             </Text>
           </View>
           <Switch
             accessibilityLabel="Strict App Blocking"
             value={strictMode}
-            onValueChange={(value) => {
-              isDirtyRef.current = true;
-              setStrictMode(value);
-            }}
+            onValueChange={setStrictMode}
             trackColor={{ false: colors.switchTrackOff, true: colors.primary }}
             thumbColor={colors.switchThumb}
           />
-        </View>
+        </PressableScale>
       </View>
 
+      <Text style={styles.sectionLabel}>Emergency Essentials</Text>
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Essential Whitelist</Text>
-        {ESSENTIAL_APPS.map((app) => {
-          const enabled = app.locked || selectedApps.includes(app.id);
-          return (
-            <View key={app.id} style={styles.appRow}>
-              <View style={styles.switchTextWrap}>
-                <Text style={styles.appLabel}>{app.label}</Text>
-                <Text style={styles.appDescription}>{app.description}</Text>
+        {LOCKED_APPS.map((app, index) => (
+          <View key={app.id}>
+            {index > 0 ? <View style={styles.hairline} /> : null}
+            <View style={styles.lockedRow}>
+              <View style={styles.rowTextWrap}>
+                <Text style={styles.rowLabel}>{app.label}</Text>
+                <Text style={styles.rowDescription}>{app.description}</Text>
               </View>
-              <Switch
+              <View style={styles.lockedBadge}>
+                <Text style={styles.lockedBadgeText}>Always On</Text>
+              </View>
+            </View>
+          </View>
+        ))}
+      </View>
+
+      <Text style={styles.sectionLabel}>Optional Utilities</Text>
+      <View style={styles.card}>
+        {OPTIONAL_APPS.map((app, index) => {
+          const enabled = selectedApps.includes(app.id);
+          return (
+            <View key={app.id}>
+              {index > 0 ? <View style={styles.hairline} /> : null}
+              <PressableScale
+                accessibilityRole="switch"
                 accessibilityLabel={`Allow ${app.label}`}
-                value={enabled}
-                disabled={app.locked}
-                onValueChange={() => toggleApp(app.id, app.locked)}
-                trackColor={{
-                  false: colors.switchTrackOff,
-                  true: colors.primary,
-                }}
-                thumbColor={colors.switchThumb}
-              />
+                accessibilityState={{ checked: enabled }}
+                onPress={() => toggleApp(app.id, app.locked)}
+                scaleTo={0.99}
+                style={styles.toggleRow}
+              >
+                <View style={styles.rowTextWrap}>
+                  <Text style={styles.rowLabel}>{app.label}</Text>
+                  <Text style={styles.rowDescription}>{app.description}</Text>
+                </View>
+                <Switch
+                  accessibilityLabel={`Allow ${app.label}`}
+                  value={enabled}
+                  onValueChange={() => toggleApp(app.id, app.locked)}
+                  trackColor={{
+                    false: colors.switchTrackOff,
+                    true: colors.primary,
+                  }}
+                  thumbColor={colors.switchThumb}
+                />
+              </PressableScale>
             </View>
           );
         })}
       </View>
 
-      <Button
-        label={
-          isOffline ? 'Offline — Reconnect to Save' : 'Save Whitelist'
-        }
-        loading={updatePrefs.isPending}
-        disabled={isOffline}
-        onPress={() => void handleSave()}
-        style={styles.saveButton}
-      />
+      <View style={styles.actions}>
+        <Button
+          label={isOffline ? 'Offline · Reconnect to Save' : 'Save Whitelist'}
+          loading={updatePrefs.isPending}
+          disabled={isOffline}
+          onPress={() => void handleSave()}
+        />
 
-      <Button
-        label="Manage OS Permissions"
-        variant="secondary"
-        onPress={() => navigation.navigate('FocusPermissions')}
-      />
+        <Button
+          label="Manage OS Permissions"
+          variant="secondary"
+          onPress={() => navigation.navigate('FocusPermissions')}
+        />
+      </View>
     </Screen>
   );
 }
@@ -192,64 +249,85 @@ const createStyles = (colors: ThemeColors) =>
       alignItems: 'flex-start',
       justifyContent: 'space-between',
       gap: spacing.sm,
-    },
-    title: {
-      flex: 1,
-      fontSize: 25,
-      fontWeight: '700',
-      color: colors.text,
-      marginBottom: spacing.xs,
-    },
-    subtitle: {
-      fontSize: 14,
-      lineHeight: 20,
-      color: colors.textSecondary,
       marginBottom: spacing.xl,
     },
+    headerCopy: {
+      flex: 1,
+      gap: spacing.xs,
+    },
+    title: {
+      ...typography.title,
+      color: colors.text,
+    },
+    subtitle: {
+      ...typography.body,
+      fontSize: 14,
+      color: colors.textSecondary,
+    },
+    sectionLabel: {
+      ...typography.caption,
+      fontWeight: '600',
+      color: colors.textSecondary,
+      letterSpacing: 0.4,
+      marginBottom: spacing.sm,
+      marginLeft: spacing.xs,
+    },
     card: {
+      ...hairline.card(colors),
+      marginBottom: spacing.xl,
+      overflow: 'hidden',
+    },
+    hairline: {
+      ...hairline.divider(colors),
+    },
+    lockedRow: {
+      minHeight: 60,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      gap: spacing.md,
+      backgroundColor: colors.surfaceMuted,
+    },
+    lockedBadge: {
       backgroundColor: colors.surface,
-      borderRadius: radii.lg,
-      padding: spacing.lg,
       borderWidth: 1,
       borderColor: colors.border,
-      marginBottom: spacing.lg,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
     },
-    sectionTitle: {
-      fontSize: 15,
-      fontWeight: '700',
-      color: colors.text,
-      marginBottom: spacing.sm,
-    },
-    switchRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: spacing.md,
-    },
-    appRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingVertical: spacing.sm,
-      borderTopWidth: 1,
-      borderTopColor: colors.border,
-      gap: spacing.md,
-    },
-    switchTextWrap: {
-      flex: 1,
-    },
-    appLabel: {
-      fontSize: 15,
+    lockedBadgeText: {
+      fontSize: 11,
       fontWeight: '600',
+      color: colors.textSecondary,
+    },
+    toggleRow: {
+      minHeight: 60,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      gap: spacing.md,
+    },
+    rowTextWrap: {
+      flex: 1,
+      gap: 2,
+    },
+    rowLabel: {
+      ...typography.subheading,
+      fontSize: 15,
       color: colors.text,
     },
-    appDescription: {
-      fontSize: 12,
-      lineHeight: 17,
+    rowDescription: {
+      ...typography.caption,
       color: colors.textSecondary,
-      marginTop: 2,
+      lineHeight: 17,
+      fontWeight: '400',
     },
-    saveButton: {
-      marginBottom: spacing.sm,
+    actions: {
+      gap: spacing.sm,
     },
   });

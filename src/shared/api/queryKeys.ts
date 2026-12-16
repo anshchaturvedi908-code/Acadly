@@ -27,6 +27,8 @@ export const queryKeys = {
     sessions: (userId: string) => ['studyAI', 'sessions', userId] as const,
     session: (sessionId: string) => ['studyAI', 'session', sessionId] as const,
     quiz: (sessionId: string) => ['studyAI', 'quiz', sessionId] as const,
+    tutor: (threadOrSessionId: string) =>
+      ['studyAI', 'tutor', threadOrSessionId] as const,
     focusPreferences: (userId: string) =>
       ['studyAI', 'focusPreferences', userId] as const,
   },

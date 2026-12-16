@@ -1,10 +1,15 @@
+<<<<<<< HEAD
 import { getAllowedCorsOrigins } from './env.ts';
 
+=======
+>>>>>>> 66acf41 (4th commit)
 const BASE_CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  Vary: 'Origin',
 };
 
+<<<<<<< HEAD
 const LOCAL_DEV_ORIGIN_REGEX = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
 
 function isOriginAllowed(origin: string): boolean {
@@ -48,17 +53,60 @@ export function handleCorsPreflight(req: Request): Response {
     });
   }
   return new Response('ok', { headers: buildCorsHeaders(req) });
+=======
+function resolveAllowedOrigin(req?: Request): string | null {
+  const denoEnv = (
+    globalThis as { Deno?: { env?: { get(key: string): string | undefined } } }
+  ).Deno?.env;
+  const configured = denoEnv?.get('ALLOWED_ORIGIN')?.trim();
+  const reqOrigin = req?.headers.get('Origin')?.trim();
+
+  if (configured) {
+    if (configured === '*') {
+      return '*';
+    }
+    const allowedList = configured
+      .split(',')
+      .map((item: string) => item.trim());
+    if (reqOrigin && allowedList.includes(reqOrigin)) {
+      return reqOrigin;
+    }
+    return allowedList[0] ?? null;
+  }
+
+  // Native iOS/Android clients omit Origin; allow local Expo web dev origins safely
+  if (reqOrigin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(reqOrigin)) {
+    return reqOrigin;
+  }
+  return null;
+}
+
+export function getCorsHeaders(req?: Request): Record<string, string> {
+  const origin = resolveAllowedOrigin(req);
+  if (origin) {
+    return { ...BASE_CORS_HEADERS, 'Access-Control-Allow-Origin': origin };
+  }
+  return { ...BASE_CORS_HEADERS };
+>>>>>>> 66acf41 (4th commit)
 }
 
 export const corsHeaders: Record<string, string> = {
   ...BASE_CORS_HEADERS,
 };
 
+<<<<<<< HEAD
+=======
+// Support standard RFC 4122/9562 UUID versions (v1-v8)
+>>>>>>> 66acf41 (4th commit)
 const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function isUuid(value: unknown): value is string {
   return typeof value === 'string' && UUID_REGEX.test(value.trim());
+}
+
+export function preflightResponse(req?: Request): Response {
+  return new Response('ok', { headers: getCorsHeaders(req) });
 }
 
 export function jsonResponse(
@@ -70,7 +118,11 @@ export function jsonResponse(
   return new Response(JSON.stringify(body), {
     status,
     headers: {
+<<<<<<< HEAD
       ...buildCorsHeaders(req),
+=======
+      ...getCorsHeaders(req),
+>>>>>>> 66acf41 (4th commit)
       ...(extraHeaders ?? {}),
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',

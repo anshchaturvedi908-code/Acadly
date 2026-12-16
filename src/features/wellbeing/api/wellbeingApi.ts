@@ -1,5 +1,10 @@
+<<<<<<< HEAD
 import { EdgeFunctionError, invokeEdgeFunction, supabase } from '@shared/api';
 import { isUuid, sanitizePlainText } from '@shared/security';
+=======
+import { invokeEdgeFunction, supabase } from '@shared/api';
+import { isValidUuid } from '@shared/security';
+>>>>>>> 66acf41 (4th commit)
 
 import type {
   Counselor,
@@ -71,7 +76,11 @@ export async function fetchWellbeingReportById(
   reportId: string,
   userId: string,
 ): Promise<WellbeingReport | null> {
+<<<<<<< HEAD
   if (!isUuid(reportId)) {
+=======
+  if (!isValidUuid(reportId)) {
+>>>>>>> 66acf41 (4th commit)
     return null;
   }
 
@@ -95,7 +104,7 @@ export async function fetchVerifiedCounselors(
   let query = supabase
     .from('counselors')
     .select(
-      'id, full_name, credentials, specialties, languages, fee_inr, availability_window, next_available_slot, bio, verified, created_at',
+      'id, full_name, credentials, specialties, languages, fee_inr, availability_window, next_available_slot, bio, verified, is_demo, created_at',
     )
     .eq('verified', true)
     .order('fee_inr', { ascending: true });
@@ -128,7 +137,7 @@ export async function fetchCounselorBookings(
   const { data, error } = await supabase
     .from('counselor_bookings')
     .select(
-      'id, user_id, counselor_id, preferred_slot, preferred_language, session_mode, status, created_at',
+      'id, user_id, counselor_id, preferred_slot, requested_date, preferred_language, session_mode, status, confirmed_at, created_at',
     )
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
@@ -165,7 +174,7 @@ export async function createCounselorBooking(
       status: 'requested',
     })
     .select(
-      'id, user_id, counselor_id, preferred_slot, preferred_language, session_mode, status, created_at',
+      'id, user_id, counselor_id, preferred_slot, requested_date, preferred_language, session_mode, status, confirmed_at, created_at',
     )
     .single();
 
@@ -191,7 +200,7 @@ export async function cancelCounselorBooking(
     .eq('user_id', userId)
     .eq('status', 'requested')
     .select(
-      'id, user_id, counselor_id, preferred_slot, preferred_language, session_mode, status, created_at',
+      'id, user_id, counselor_id, preferred_slot, requested_date, preferred_language, session_mode, status, confirmed_at, created_at',
     )
     .single();
 

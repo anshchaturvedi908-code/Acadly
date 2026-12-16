@@ -1,12 +1,15 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
+  Animated,
+  type StyleProp,
   StyleSheet,
   Text,
+  View,
   type ViewStyle,
 } from 'react-native';
 
+import { PressableScale } from './PressableScale';
 import { radii, spacing, type ThemeColors } from './theme';
 import { useTheme, useThemeStyles } from './ThemeContext';
 
@@ -18,10 +21,13 @@ interface ButtonProps {
   variant?: ButtonVariant;
   loading?: boolean;
   disabled?: boolean;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
 }
 
+/**
+ * Tactile multi-variant button with locked intrinsic width during loading transitions.
+ */
 export function Button({
   label,
   onPress,
@@ -34,37 +40,65 @@ export function Button({
   const { colors } = useTheme();
   const styles = useThemeStyles(createStyles);
   const isDisabled = disabled || loading;
+  const loadingProgress = useRef(new Animated.Value(loading ? 1 : 0)).current;
+
+  useEffect(() => {
+    Animated.timing(loadingProgress, {
+      toValue: loading ? 1 : 0,
+      duration: 140,
+      useNativeDriver: true,
+    }).start();
+  }, [loading, loadingProgress]);
+
+  const labelOpacity = loadingProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 0],
+  });
+
+  const spinnerColor =
+    variant === 'primary'
+      ? colors.onPrimary
+      : variant === 'danger'
+        ? colors.onDanger
+        : colors.primaryText;
 
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled}
       onPress={onPress}
-      style={({ pressed }) => [
+      scaleTo={0.97}
+      style={[
         styles.base,
         styles[variant],
-        pressed && !isDisabled && styles.pressed,
         isDisabled && styles.disabled,
         style,
       ]}
     >
-      {loading ? (
-        <ActivityIndicator
-          size="small"
-          color={
-            variant === 'primary'
-              ? colors.onPrimary
-              : variant === 'danger'
-                ? colors.onDanger
-                : colors.primaryText
-          }
-        />
-      ) : (
-        <Text style={[styles.label, styles[`${variant}Label`]]}>{label}</Text>
-      )}
-    </Pressable>
+      <View style={styles.contentWrap}>
+        {/* Keep label in flow at zero opacity while loading so width never jitters. */}
+        <Animated.View
+          style={{ opacity: labelOpacity }}
+          accessibilityElementsHidden={loading}
+          importantForAccessibility={loading ? 'no-hide-descendants' : 'auto'}
+        >
+          <Text style={[styles.label, styles[`${variant}Label`]]}>
+            {label}
+          </Text>
+        </Animated.View>
+
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.spinnerOverlay, { opacity: loadingProgress }]}
+        >
+          {loading ? (
+            <ActivityIndicator size="small" color={spinnerColor} />
+          ) : null}
+        </Animated.View>
+      </View>
+    </PressableScale>
   );
 }
 
@@ -80,6 +114,8 @@ const createStyles = (colors: ThemeColors) =>
     },
     primary: {
       backgroundColor: colors.primary,
+      borderWidth: 1,
+      borderColor: colors.primary,
     },
     secondary: {
       backgroundColor: colors.surface,
@@ -91,16 +127,26 @@ const createStyles = (colors: ThemeColors) =>
     },
     danger: {
       backgroundColor: colors.danger,
-    },
-    pressed: {
-      opacity: 0.85,
+      borderWidth: 1,
+      borderColor: colors.danger,
     },
     disabled: {
-      opacity: 0.55,
+      opacity: 0.56,
+    },
+    contentWrap: {
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    spinnerOverlay: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     label: {
       fontSize: 15,
       fontWeight: '600',
+      letterSpacing: 0.1,
+      textAlign: 'center',
     },
     primaryLabel: {
       color: colors.onPrimary,

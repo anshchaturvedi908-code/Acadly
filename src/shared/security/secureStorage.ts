@@ -50,13 +50,46 @@ async function readChunkCount(key: string): Promise<number> {
  * written and committed before any stale excess chunks are cleaned up so a
  * write failure or concurrent token refresh never erases an active session.
  */
+const memoryWebFallback = new Map<string, string>();
+
+function readWebStorage(key: string): string | null {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      return window.sessionStorage.getItem(key);
+    }
+  } catch {
+    // Private browsing or blocked storage fallback
+  }
+  return memoryWebFallback.get(key) ?? null;
+}
+
+function writeWebStorage(key: string, value: string): void {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.setItem(key, value);
+      return;
+    }
+  } catch {
+    // Fall back to process-only memory map
+  }
+  memoryWebFallback.set(key, value);
+}
+
+function removeWebStorage(key: string): void {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore
+  }
+  memoryWebFallback.delete(key);
+}
+
 export const secureStorage = {
   async getItem(key: string): Promise<string | null> {
     if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.sessionStorage) {
-        return window.sessionStorage.getItem(key);
-      }
-      return null;
+      return readWebStorage(key);
     }
 
     return serializeKeyOp(key, async () => {
@@ -81,9 +114,7 @@ export const secureStorage = {
 
   async setItem(key: string, value: string): Promise<void> {
     if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.sessionStorage) {
-        window.sessionStorage.setItem(key, value);
-      }
+      writeWebStorage(key, value);
       return;
     }
 
@@ -94,18 +125,15 @@ export const secureStorage = {
         // Write primary key before cleaning up any prior multi-chunk storage
         await SecureStore.setItemAsync(key, value, SECURE_STORE_OPTIONS);
         if (prevChunkCount > 0) {
-          await SecureStore.deleteItemAsync(
-            getCountKey(key),
-            SECURE_STORE_OPTIONS,
-          );
-          await Promise.all(
-            Array.from({ length: prevChunkCount }, (_, index) =>
+          await Promise.allSettled([
+            SecureStore.deleteItemAsync(getCountKey(key), SECURE_STORE_OPTIONS),
+            ...Array.from({ length: prevChunkCount }, (_, index) =>
               SecureStore.deleteItemAsync(
                 getChunkKey(key, index),
                 SECURE_STORE_OPTIONS,
               ),
             ),
-          );
+          ]);
         }
         return;
       }
@@ -135,7 +163,7 @@ export const secureStorage = {
         () => undefined,
       );
       if (prevChunkCount > chunks.length) {
-        await Promise.all(
+        await Promise.allSettled(
           Array.from(
             { length: prevChunkCount - chunks.length },
             (_, offset) =>
@@ -151,30 +179,26 @@ export const secureStorage = {
 
   async removeItem(key: string): Promise<void> {
     if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.sessionStorage) {
-        window.sessionStorage.removeItem(key);
-      }
+      removeWebStorage(key);
       return;
     }
 
     return serializeKeyOp(key, async () => {
-      const chunkCount = await readChunkCount(key);
-      await SecureStore.deleteItemAsync(key, SECURE_STORE_OPTIONS);
-
-      if (chunkCount > 0) {
-        await Promise.all(
-          Array.from({ length: chunkCount }, (_, index) =>
-            SecureStore.deleteItemAsync(
-              getChunkKey(key, index),
-              SECURE_STORE_OPTIONS,
-            ),
+      const chunkCount = await readChunkCount(key).catch(() => 0);
+      const deletions: Array<Promise<void>> = [
+        SecureStore.deleteItemAsync(key, SECURE_STORE_OPTIONS),
+        SecureStore.deleteItemAsync(getCountKey(key), SECURE_STORE_OPTIONS),
+      ];
+      for (let index = 0; index < chunkCount; index += 1) {
+        deletions.push(
+          SecureStore.deleteItemAsync(
+            getChunkKey(key, index),
+            SECURE_STORE_OPTIONS,
           ),
         );
-        await SecureStore.deleteItemAsync(
-          getCountKey(key),
-          SECURE_STORE_OPTIONS,
-        );
       }
+      // Best-effort remove EVERY fragment atomically so partial rejections never leave orphan chunks
+      await Promise.allSettled(deletions);
     });
   },
 };

@@ -22,8 +22,17 @@ export interface LiveKitEnv {
   readonly livekitApiSecret: string;
 }
 
+function readDenoEnv(name: string): string | undefined {
+  const denoGlobal = (
+    globalThis as {
+      Deno?: { env?: { get(key: string): string | undefined } };
+    }
+  ).Deno;
+  return denoGlobal?.env?.get(name)?.trim();
+}
+
 function requireEnv(name: string): string {
-  const value = Deno.env.get(name)?.trim();
+  const value = readDenoEnv(name);
   if (!value) {
     throw new Error(`Missing required Edge Function environment variable: ${name}`);
   }
@@ -31,7 +40,7 @@ function requireEnv(name: string): string {
 }
 
 function optionalEnv(name: string, fallback: string): string {
-  const value = Deno.env.get(name)?.trim();
+  const value = readDenoEnv(name);
   return value && value.length > 0 ? value : fallback;
 }
 
@@ -63,7 +72,7 @@ export function getAiEnv(): AiEnv {
       'AI_PROVIDER_BASE_URL',
       'https://generativelanguage.googleapis.com/v1beta/openai',
     ),
-    aiModelName: optionalEnv('AI_MODEL_NAME', 'gemini-2.5-flash'),
+    aiModelName: optionalEnv('AI_MODEL_NAME', 'gemini-3.5-flash-lite'),
   };
   return cachedAiEnv;
 }
@@ -93,6 +102,7 @@ export function getWellbeingEncryptionKey(): string {
 }
 
 export function getPreviousWellbeingEncryptionKey(): string | null {
+<<<<<<< HEAD
   const value = Deno.env.get('WELLBEING_ENCRYPTION_KEY_PREV')?.trim();
   return value && value.length > 0 ? value : null;
 }
@@ -106,6 +116,10 @@ export function getAllowedCorsOrigins(): string[] {
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
+=======
+  const val = readDenoEnv('WELLBEING_ENCRYPTION_KEY_PREVIOUS');
+  return val && val.length > 0 ? val : null;
+>>>>>>> 66acf41 (4th commit)
 }
 
 export function getEdgeEnv(): SupabaseEnv & AiEnv {

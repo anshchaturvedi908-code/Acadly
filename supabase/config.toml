@@ -9,7 +9,7 @@ max_rows = 1000
 
 [db]
 port = 54322
-major_version = 15
+major_version = 17
 
 [studio]
 enabled = true
@@ -27,10 +27,12 @@ enable_signup = true
 [auth.email]
 enabled = true
 double_confirm_changes = true
-enable_confirmations = true
+# Built-in Supabase email caps the entire project at ~2 emails/hour; enable this
+# once a Custom SMTP provider is configured in Supabase Auth settings.
+enable_confirmations = false
 
 [auth.external.google]
-enabled = true
+enabled = false
 client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
 secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
 skip_nonce_check = false

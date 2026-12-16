@@ -20,6 +20,7 @@ export type {
 export { EdgeFunctionError, invokeEdgeFunction } from './edgeFunctions';
 export {
   registerNetworkStatusMonitor,
+  triggerNetworkRecheck,
   useIsOffline,
 } from './networkStatus';
 export { queryClient, registerQueryFocusManager } from './queryClient';

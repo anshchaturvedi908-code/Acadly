@@ -4,10 +4,15 @@ import test from 'node:test';
 (globalThis as Record<string, unknown>).__DEV__ = false;
 
 import {
+  avatarUrlSchema,
   displayNameSchema,
   isHttpsUrl,
   isTrustedRedirectUri,
+<<<<<<< HEAD
   isUuid,
+=======
+  isValidUuid,
+>>>>>>> 66acf41 (4th commit)
   passwordSchema,
   profileUpdateSchema,
   redactErrorForUser,
@@ -30,8 +35,13 @@ test('sanitizePlainText strips HTML tags and control characters while keeping ma
   assert.equal(sanitizePlainText(math, 100), 'sleep < 5 and stress > 4');
 });
 
+<<<<<<< HEAD
 test('isHttpsUrl only accepts https scheme URLs with public domains', () => {
+=======
+test('isHttpsUrl and avatarUrlSchema reject embedded userinfo, oversized URLs, and non-HTTPS schemes', () => {
+>>>>>>> 66acf41 (4th commit)
   assert.equal(isHttpsUrl('https://cdn.example.com/avatar.png'), true);
+  assert.equal(isHttpsUrl('https://user:pass@cdn.example.com/avatar.png'), false);
   assert.equal(isHttpsUrl('http://cdn.example.com/avatar.png'), false);
   assert.equal(isHttpsUrl('javascript:alert(1)'), false);
   assert.equal(isHttpsUrl('https://127.0.0.1/avatar.png'), false);
@@ -39,6 +49,22 @@ test('isHttpsUrl only accepts https scheme URLs with public domains', () => {
   assert.equal(isHttpsUrl('https://localhost/avatar.png'), false);
   assert.equal(isHttpsUrl('https://user:pass@cdn.example.com/a.png'), false);
   assert.equal(isHttpsUrl(null), false);
+
+  assert.equal(
+    avatarUrlSchema.safeParse('https://user@cdn.example.com/a.png').success,
+    false,
+  );
+  assert.equal(
+    avatarUrlSchema.safeParse(`https://cdn.example.com/${'a'.repeat(500)}`).success,
+    false,
+  );
+});
+
+test('isValidUuid supports UUIDv1-v8 including UUIDv7', () => {
+  assert.equal(isValidUuid('11111111-1111-4111-8111-111111111101'), true);
+  assert.equal(isValidUuid('0195f1b2-3c4d-7890-8abc-1234567890ab'), true);
+  assert.equal(isValidUuid('invalid-uuid'), false);
+  assert.equal(isValidUuid(null), false);
 });
 
 test('isTrustedRedirectUri only allows expected app scheme auth callback in production', () => {
@@ -83,7 +109,20 @@ test('signUpSchema enforces password complexity and valid study niche', () => {
   assert.equal(weakPassword.success, false);
 });
 
-test('profileUpdateSchema requires https avatar URL when provided', () => {
+test('profileUpdateSchema allows omitted avatar_url while still requiring HTTPS when provided', () => {
+  const withoutAvatar = profileUpdateSchema.safeParse({
+    display_name: 'Riya',
+    study_niche: 'Medical',
+  });
+  assert.equal(withoutAvatar.success, true);
+
+  const nullAvatar = profileUpdateSchema.safeParse({
+    display_name: 'Riya',
+    study_niche: 'Medical',
+    avatar_url: null,
+  });
+  assert.equal(nullAvatar.success, true);
+
   const httpAvatar = profileUpdateSchema.safeParse({
     display_name: 'Riya',
     study_niche: 'Medical',
@@ -116,11 +155,53 @@ test('redactErrorForUser hides raw SQL / RLS details but preserves tagged safe c
     redactErrorForUser(safeErr),
     'At least 7 days of wellbeing check-ins are required',
   );
+
+  // Raw 'Failed to fetch' becomes network error, while UI text mentioning 'fetch' doesn't false-trigger
+  assert.equal(
+    redactErrorForUser(new Error('Failed to fetch')),
+    'Network connection error. Check your internet and try again.',
+  );
+  const safeFetchText = Object.assign(
+    new Error('Unable to fetch study profile right now'),
+    { isSafeUserMessage: true },
+  );
+  assert.equal(
+    redactErrorForUser(safeFetchText),
+    'Unable to fetch study profile right now',
+  );
+
+  // Supabase GoTrue signup cooldown, disabled OAuth provider & duplicate user messages
+  assert.equal(
+    redactErrorForUser(
+      Object.assign(
+        new Error('For security purposes, you can only request this after 30 seconds.'),
+        { status: 429, code: 'over_email_send_rate_limit' },
+      ),
+    ),
+    'Please wait 30 seconds before trying again.',
+  );
+  assert.equal(
+    redactErrorForUser(
+      Object.assign(new Error('Unsupported provider: provider is not enabled'), {
+        status: 400,
+        code: 'validation_failed',
+      }),
+    ),
+    'This sign-in option is not enabled yet. Please use Email & Password.',
+  );
+  assert.equal(
+    redactErrorForUser(
+      new Error('A user with this email address has already been registered'),
+    ),
+    'An account with this email already exists. Try signing in instead.',
+  );
 });
 
-test('detectClientCrisisKeywords flags severe distress phrases including smart quotes and obfuscation', () => {
+test('detectClientCrisisKeywords flags severe distress phrases while avoiding positive phrase false positives', () => {
   assert.equal(detectClientCrisisKeywords('Feeling stressed before exams'), false);
+  assert.equal(detectClientCrisisKeywords('I want to live fully this semester'), false);
   assert.equal(detectClientCrisisKeywords('I feel like I want to die'), true);
+  assert.equal(detectClientCrisisKeywords("I don't want to live anymore"), true);
   assert.equal(detectClientCrisisKeywords('Thoughts of self-harm lately'), true);
   assert.equal(detectClientCrisisKeywords('I can\u2019t go on anymore'), true);
   assert.equal(detectClientCrisisKeywords('self\nharm thoughts'), true);

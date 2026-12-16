@@ -1,6 +1,6 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { useIsOffline } from '@shared/api';
 import { forgotPasswordSchema, redactErrorForUser } from '@shared/security';
@@ -15,6 +15,8 @@ import {
 } from '@shared/ui';
 
 import { requestPasswordReset } from '../api/authApi';
+import { AuthHeader } from '../components/AuthHeader';
+import { useAuth } from '../context/AuthContext';
 import type { AuthStackParamList } from '../../../navigation/types';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'ForgotPassword'>;
@@ -22,6 +24,7 @@ type Props = NativeStackScreenProps<AuthStackParamList, 'ForgotPassword'>;
 export function ForgotPasswordScreen({ navigation }: Props) {
   const styles = useThemeStyles(createStyles);
   const isOffline = useIsOffline();
+  const { authError, clearAuthError } = useAuth();
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState<string | null>(null);
   const [banner, setBanner] = useState<{
@@ -29,6 +32,13 @@ export function ForgotPasswordScreen({ navigation }: Props) {
     tone: 'error' | 'success';
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (authError) {
+      setBanner({ tone: 'error', message: authError });
+      clearAuthError();
+    }
+  }, [authError, clearAuthError]);
 
   const handleReset = async () => {
     if (submitting || isOffline) {
@@ -64,70 +74,57 @@ export function ForgotPasswordScreen({ navigation }: Props) {
 
   return (
     <Screen>
-      <View style={styles.header}>
-        <Text style={styles.title} accessibilityRole="header">
-          Reset your password
-        </Text>
-        <Text style={styles.subtitle}>
-          Enter your account email and we will send a secure deep-link to set a
-          new password.
-        </Text>
-      </View>
+      <AuthHeader
+        title="Reset password"
+        subtitle="Enter your account email and we will send a secure deep-link to set a new password."
+      />
 
       {banner ? (
         <StatusBanner message={banner.message} tone={banner.tone} />
       ) : null}
 
-      <Input
-        label="Email"
-        value={email}
-        onChangeText={setEmail}
-        autoCapitalize="none"
-        autoComplete="email"
-        keyboardType="email-address"
-        textContentType="emailAddress"
-        returnKeyType="send"
-        onSubmitEditing={() => void handleReset()}
-        placeholder="you@example.com"
-        error={emailError}
-      />
+      <View style={styles.form}>
+        <Input
+          label="Email"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          autoComplete="email"
+          keyboardType="email-address"
+          textContentType="emailAddress"
+          returnKeyType="send"
+          onSubmitEditing={() => void handleReset()}
+          placeholder="you@example.com"
+          error={emailError}
+        />
 
-      <Button
-        label={isOffline ? 'Offline — Reconnect to Send Link' : 'Send Reset Link'}
-        loading={submitting}
-        disabled={isOffline}
-        onPress={() => void handleReset()}
-      />
+        <Button
+          label={
+            isOffline ? 'Offline · Reconnect to Send Link' : 'Send Reset Link'
+          }
+          loading={submitting}
+          disabled={isOffline}
+          onPress={() => void handleReset()}
+        />
 
-      <Button
-        label="Back to Sign In"
-        variant="ghost"
-        disabled={submitting}
-        onPress={() => navigation.navigate('SignIn')}
-        style={styles.backButton}
-      />
+        <Button
+          label="Back to Sign In"
+          variant="ghost"
+          disabled={submitting}
+          onPress={() => navigation.navigate('SignIn')}
+          style={styles.backButton}
+        />
+      </View>
     </Screen>
   );
 }
 
-const createStyles = (colors: ThemeColors) =>
+const createStyles = (_colors: ThemeColors) =>
   StyleSheet.create({
-    header: {
-      marginTop: spacing.lg,
-      marginBottom: spacing.xl,
-    },
-    title: {
-      fontSize: 26,
-      fontWeight: '700',
-      color: colors.text,
-      marginBottom: spacing.xs,
-    },
-    subtitle: {
-      fontSize: 14,
-      lineHeight: 20,
-      color: colors.textSecondary,
+    form: {
+      gap: spacing.xs,
     },
     backButton: {
-      marginTop: spacing.md,
+      marginTop: spacing.sm,
     },
   });

@@ -1,8 +1,12 @@
 import {
+<<<<<<< HEAD
   handleCorsPreflight,
+=======
+>>>>>>> 66acf41 (4th commit)
   isUuid,
   jsonResponse,
   parseJsonBody,
+  preflightResponse,
 } from '../_shared/cors.ts';
 import { getLiveKitEnv } from '../_shared/env.ts';
 import { createLiveKitParticipantToken } from '../_shared/livekit.ts';
@@ -18,7 +22,11 @@ interface TokenRequestPayload {
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
+<<<<<<< HEAD
     return handleCorsPreflight(req);
+=======
+    return preflightResponse(req);
+>>>>>>> 66acf41 (4th commit)
   }
 
   if (req.method !== 'POST') {
@@ -58,7 +66,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
     const rawRoomId = parsedBody.data.roomId;
     if (!isUuid(rawRoomId)) {
+<<<<<<< HEAD
       return jsonResponse({ error: 'Valid roomId is required' }, 400, undefined, req);
+=======
+      return jsonResponse(
+        { error: 'Valid roomId is required' },
+        400,
+        undefined,
+        req,
+      );
+>>>>>>> 66acf41 (4th commit)
     }
     const roomId = rawRoomId.trim();
 
@@ -71,12 +88,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .eq('id', roomId)
       .maybeSingle();
 
-    const isExpired = Boolean(
-      room?.active_until && new Date(room.active_until).getTime() <= Date.now(),
-    );
+    const nowMs = Date.now();
+    const activeUntilMs = room?.active_until
+      ? new Date(room.active_until).getTime()
+      : null;
+    const isExpired = Boolean(activeUntilMs !== null && activeUntilMs <= nowMs);
 
     if (roomError || !room || room.status !== 'active' || isExpired) {
+<<<<<<< HEAD
       return jsonResponse({ error: 'Study room is no longer active' }, 404, undefined, req);
+=======
+      return jsonResponse(
+        { error: 'Study room is no longer active' },
+        404,
+        undefined,
+        req,
+      );
+>>>>>>> 66acf41 (4th commit)
     }
 
     // 2. Enforce room_bans: banned users cannot obtain a new LiveKit token
@@ -105,7 +133,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .maybeSingle();
 
     if (!membership) {
+<<<<<<< HEAD
       return jsonResponse({ error: 'You are not a member of this room' }, 403, undefined, req);
+=======
+      return jsonResponse(
+        { error: 'You are not a member of this room' },
+        403,
+        undefined,
+        req,
+      );
+>>>>>>> 66acf41 (4th commit)
     }
 
     // 4. Fetch ONLY non-PII display_name and avatar_url
@@ -118,26 +155,56 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const displayName = profile?.display_name ?? 'Learner';
     const avatarUrl = profile?.avatar_url ?? null;
 
+    // Bound LiveKit token TTL by remaining room lifetime when active_until is set
+    const maxRemainingSec =
+      activeUntilMs !== null
+        ? Math.max(30, Math.floor((activeUntilMs - nowMs) / 1000))
+        : 900;
+    const ttlSeconds = Math.min(900, maxRemainingSec);
+
     const token = await createLiveKitParticipantToken({
       roomName: room.livekit_room_name,
       identity: user.id,
       displayName,
       avatarUrl,
-      ttlSeconds: 900,
+      ttlSeconds,
     });
 
     const livekitEnv = getLiveKitEnv();
 
+<<<<<<< HEAD
     return jsonResponse({
       token,
       livekitUrl: livekitEnv.livekitUrl,
       roomName: room.livekit_room_name,
     }, 200, undefined, req);
+=======
+    return jsonResponse(
+      {
+        token,
+        livekitUrl: livekitEnv.livekitUrl,
+        roomName: room.livekit_room_name,
+        ttlSeconds,
+      },
+      200,
+      undefined,
+      req,
+    );
+>>>>>>> 66acf41 (4th commit)
   } catch (err) {
     console.error(
       '[group-study-token] error:',
       err instanceof Error ? err.message : 'unknown',
     );
+<<<<<<< HEAD
     return jsonResponse({ error: 'Internal server error' }, 500, undefined, req);
+=======
+    return jsonResponse(
+      { error: 'Internal server error' },
+      500,
+      undefined,
+      req,
+    );
+>>>>>>> 66acf41 (4th commit)
   }
 });

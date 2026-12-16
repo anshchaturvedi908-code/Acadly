@@ -1,10 +1,16 @@
 import { fetchPublicProfilesByIds } from '@features/auth';
 import { invokeEdgeFunction, type StudyRoomRow, supabase } from '@shared/api';
+<<<<<<< HEAD
 import { isUuid, type StudyNiche } from '@shared/security';
+=======
+import { isValidUuid, type StudyNiche } from '@shared/security';
+>>>>>>> 66acf41 (4th commit)
 
 import type {
   LiveKitCredentials,
+  MatchmakingHeartbeatResponse,
   MatchmakingResponse,
+  OpenStudyRoomListItem,
   RoomMemberProfile,
 } from '../types';
 
@@ -12,6 +18,15 @@ export async function enqueueMatchmaking(): Promise<MatchmakingResponse> {
   return invokeEdgeFunction<MatchmakingResponse>('group-study-matchmake', {
     action: 'enqueue',
   });
+}
+
+export async function sendMatchmakingHeartbeat(): Promise<MatchmakingHeartbeatResponse> {
+  return invokeEdgeFunction<MatchmakingHeartbeatResponse>(
+    'group-study-matchmake',
+    {
+      action: 'heartbeat',
+    },
+  );
 }
 
 export async function cancelMatchmaking(): Promise<void> {
@@ -107,56 +122,65 @@ export async function resolveKickVote(voteId: string): Promise<void> {
 
 export async function fetchActiveRoomsByNiche(
   niche: StudyNiche,
-): Promise<Array<StudyRoomRow & { memberCount: number }>> {
-  const nowIso = new Date().toISOString();
-  const { data: rooms, error } = await supabase
-    .from('study_rooms')
-    .select(
-      'id, host_id, title, study_niche, is_private, max_participants, status, livekit_room_name, active_until, created_at, updated_at',
-    )
-    .eq('status', 'active')
-    .eq('is_private', false)
-    .eq('study_niche', niche)
-    .or(`active_until.is.null,active_until.gt.${nowIso}`)
-    .order('created_at', { ascending: false })
-    .limit(15);
+): Promise<OpenStudyRoomListItem[]> {
+  const { data, error } = await supabase.rpc('get_open_study_rooms', {
+    p_niche: niche,
+  });
 
   if (error) {
     throw error;
   }
 
-  const roomList = rooms ?? [];
-  if (roomList.length === 0) {
-    return [];
-  }
-
-  const { data: memberRows, error: memberError } = await supabase
-    .from('study_room_members')
-    .select('room_id')
-    .in(
-      'room_id',
-      roomList.map((r) => r.id),
-    );
-
-  if (memberError) {
-    throw memberError;
-  }
-
-  const countMap = new Map<string, number>();
-  for (const row of memberRows ?? []) {
-    countMap.set(row.room_id, (countMap.get(row.room_id) ?? 0) + 1);
-  }
-
-  return roomList.map((room) => ({
-    ...room,
-    memberCount: countMap.get(room.id) ?? 0,
+  return (data ?? []).map((room) => ({
+    id: room.id,
+    title: room.title,
+    study_niche: room.study_niche,
+    max_participants: room.max_participants,
+    memberCount: room.member_count,
+    hostDisplayName: room.host_display_name || 'Study Peer',
+    active_until: room.active_until,
+    created_at: room.created_at,
   }));
+}
+
+export interface RoomOpenVoteRecord {
+  id: string;
+  room_id: string;
+  target_user_id: string;
+  status: string;
+  active_member_count: number;
+  yes_count: number;
+  expires_at: string;
+  created_at: string;
+}
+
+export async function fetchRoomOpenVote(
+  roomId: string,
+): Promise<RoomOpenVoteRecord | null> {
+  if (!isValidUuid(roomId)) {
+    return null;
+  }
+
+  const { data, error } = await supabase.rpc('get_room_open_vote', {
+    p_room_id: roomId,
+  });
+
+  if (error) {
+    throw error;
+  }
+
+  const rows = Array.isArray(data) ? data : [];
+  return (rows[0] as RoomOpenVoteRecord | undefined) ?? null;
 }
 
 export async function fetchRoomDetails(
   roomId: string,
 ): Promise<StudyRoomRow | null> {
+<<<<<<< HEAD
   if (!isUuid(roomId)) {
+=======
+  if (!isValidUuid(roomId)) {
+>>>>>>> 66acf41 (4th commit)
     return null;
   }
 
@@ -178,7 +202,11 @@ export async function fetchRoomDetails(
 export async function fetchRoomMembersWithProfiles(
   roomId: string,
 ): Promise<RoomMemberProfile[]> {
+<<<<<<< HEAD
   if (!isUuid(roomId)) {
+=======
+  if (!isValidUuid(roomId)) {
+>>>>>>> 66acf41 (4th commit)
     return [];
   }
 

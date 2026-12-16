@@ -29,11 +29,21 @@ import {
   fetchLiveKitToken,
   fetchRoomDetails,
   fetchRoomMembersWithProfiles,
+  fetchRoomOpenVote,
   initiateKickVote,
   leaveStudyRoom,
   resolveKickVote,
 } from '../api/groupStudyApi';
 import type { ActiveKickVote, RoomChatMessage } from '../types';
+
+interface RawOpenVote {
+  voteId: string;
+  roomId: string;
+  targetUserId: string;
+  yesCount: number;
+  activeMemberCount: number;
+  expiresAt: string;
+}
 
 export interface ParticipantMediaState {
   key: string;
@@ -71,6 +81,7 @@ export function useGroupStudyRoom(
 ) {
   const client = useQueryClient();
   const roomRef = useRef<Room | null>(null);
+  const intentionalLeaveRef = useRef(false);
 
   const [connectionState, setConnectionState] = useState<
     'connecting' | 'connected' | 'disconnected' | 'error'
@@ -87,21 +98,35 @@ export function useGroupStudyRoom(
     AppState.currentState === 'active',
   );
   const [visibleKeys, setVisibleKeys] = useState<Set<string>>(new Set());
+  const [isChatOverlayOpen, setIsChatOverlayOpen] = useState(false);
   const [renderTick, setRenderTick] = useState(0);
 
-  const [activeVote, setActiveVote] = useState<ActiveKickVote | null>(null);
+  const [activeVoteRaw, setActiveVoteRaw] = useState<RawOpenVote | null>(null);
+  const [voteLoadError, setVoteLoadError] = useState<string | null>(null);
   const [hasVotedOnCurrent, setHasVotedOnCurrent] = useState(false);
   const [chatMessages, setChatMessages] = useState<RoomChatMessage[]>([]);
 
+<<<<<<< HEAD
   const validRoomId = isUuid(roomId);
 
   const { data: roomDetails } = useQuery({
+=======
+  const {
+    data: roomDetails,
+    isError: isRoomDetailsError,
+    refetch: refetchRoomDetails,
+  } = useQuery({
+>>>>>>> 66acf41 (4th commit)
     queryKey: queryKeys.groupStudy.room(roomId),
     queryFn: () => fetchRoomDetails(roomId),
     enabled: validRoomId,
   });
 
-  const { data: roomMembers = [] } = useQuery({
+  const {
+    data: roomMembers = [],
+    isError: isRoomMembersError,
+    refetch: refetchRoomMembers,
+  } = useQuery({
     queryKey: queryKeys.groupStudy.roomMembers(roomId),
     queryFn: () => fetchRoomMembersWithProfiles(roomId),
     enabled: validRoomId,
@@ -116,7 +141,21 @@ export function useGroupStudyRoom(
   const memberProfileMapRef = useRef(memberProfileMap);
   memberProfileMapRef.current = memberProfileMap;
 
-  // Pause off-screen remote video streams and enforce audio-only mode cleanly
+  // Derive target display name dynamically so fresh joins resolve immediately
+  // without sticking on an early 'Participant' placeholder.
+  const activeVote = useMemo<ActiveKickVote | null>(() => {
+    if (!activeVoteRaw) {
+      return null;
+    }
+    return {
+      ...activeVoteRaw,
+      targetDisplayName:
+        memberProfileMap.get(activeVoteRaw.targetUserId)?.displayName ??
+        'Participant',
+    };
+  }, [activeVoteRaw, memberProfileMap]);
+
+  // Pause and unsubscribe off-screen, backgrounded, obscured, or audio-only remote video streams
   const syncRemoteVideoTracks = useCallback(
     (room: Room | null) => {
       if (!room) {
@@ -126,25 +165,28 @@ export function useGroupStudyRoom(
       room.remoteParticipants.forEach((remote: RemoteParticipant) => {
         const isVisible =
           visibleKeys.size === 0 || visibleKeys.has(remote.identity);
-        const shouldReceiveVideo = !audioOnlyMode && isAppActive && isVisible;
+        const shouldReceiveVideo =
+          !audioOnlyMode && isAppActive && !isChatOverlayOpen && isVisible;
 
         remote.trackPublications.forEach((pub) => {
           if (
             pub instanceof RemoteTrackPublication &&
             pub.kind === Track.Kind.Video
           ) {
-            if (!pub.isSubscribed) {
-              pub.setSubscribed(true);
-            }
-            pub.setEnabled(shouldReceiveVideo);
             if (shouldReceiveVideo) {
+              if (!pub.isSubscribed) {
+                pub.setSubscribed(true);
+              }
+              pub.setEnabled(true);
               pub.setVideoQuality(VideoQuality.MEDIUM);
+            } else if (pub.isSubscribed) {
+              pub.setSubscribed(false);
             }
           }
         });
       });
     },
-    [audioOnlyMode, isAppActive, visibleKeys],
+    [audioOnlyMode, isAppActive, isChatOverlayOpen, visibleKeys],
   );
 
   const syncRemoteVideoTracksRef = useRef(syncRemoteVideoTracks);
@@ -162,57 +204,76 @@ export function useGroupStudyRoom(
     return () => sub.remove();
   }, []);
 
+<<<<<<< HEAD
   // Load any already-open anonymous vote on room join
   useEffect(() => {
     if (!validRoomId || !userId) {
+=======
+  const refreshOpenVote = useCallback(async () => {
+    if (!roomId || !userId) {
+>>>>>>> 66acf41 (4th commit)
       return;
     }
+    try {
+      setVoteLoadError(null);
+      const openVote = await fetchRoomOpenVote(roomId);
+      if (!openVote) {
+        setActiveVoteRaw(null);
+        setHasVotedOnCurrent(false);
 
-    let isMounted = true;
-    void (async () => {
-      const { data: openVote } = await supabase
-        .from('room_kick_votes_public')
-        .select(
-          'id, room_id, target_user_id, status, active_member_count, yes_count, expires_at',
-        )
-        .eq('room_id', roomId)
-        .eq('status', 'open')
-        .gt('expires_at', new Date().toISOString())
-        .maybeSingle();
+        // If no open vote exists after a vote refresh/pass, check own ban state
+        const { data: banRow } = await supabase
+          .from('room_bans')
+          .select('room_id')
+          .eq('room_id', roomId)
+          .eq('banned_user_id', userId)
+          .maybeSingle();
 
-      if (!openVote || !isMounted) {
+        if (banRow) {
+          setKickedMessage(
+            'You were removed from this study session by a majority vote.',
+          );
+          void roomRef.current?.disconnect();
+        }
         return;
       }
 
-      const targetMember = memberProfileMapRef.current.get(
-        openVote.target_user_id,
-      );
-      setActiveVote({
+      setActiveVoteRaw({
         voteId: openVote.id,
         roomId: openVote.room_id,
         targetUserId: openVote.target_user_id,
-        targetDisplayName: targetMember?.displayName ?? 'Participant',
         yesCount: openVote.yes_count,
         activeMemberCount: openVote.active_member_count,
         expiresAt: openVote.expires_at,
       });
 
-      const { data: myBallot } = await supabase
+      const { data: myBallot, error: ballotError } = await supabase
         .from('kick_vote_ballots')
         .select('vote_id')
         .eq('vote_id', openVote.id)
         .eq('voter_user_id', userId)
         .maybeSingle();
 
-      if (isMounted) {
+      if (ballotError) {
+        setVoteLoadError(redactErrorForUser(ballotError));
+      } else {
         setHasVotedOnCurrent(Boolean(myBallot));
       }
-    })();
-
-    return () => {
-      isMounted = false;
-    };
+    } catch (err) {
+      setVoteLoadError(redactErrorForUser(err));
+    }
   }, [roomId, userId]);
+
+  const refreshOpenVoteRef = useRef(refreshOpenVote);
+  refreshOpenVoteRef.current = refreshOpenVote;
+
+  // Load any already-open anonymous vote on room join
+  useEffect(() => {
+    if (!roomId || !userId) {
+      return;
+    }
+    void refreshOpenVote();
+  }, [refreshOpenVote, roomId, userId]);
 
   // Connect to LiveKit once per (roomId, userId, connectAttempt) using short-lived backend JWT
   useEffect(() => {
@@ -221,6 +282,9 @@ export function useGroupStudyRoom(
     }
 
     let cancelled = false;
+    intentionalLeaveRef.current = false;
+    let audioSessionStarted = false;
+    let tokenRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     const room = new Room({
       adaptiveStream: true,
       dynacast: true,
@@ -242,8 +306,25 @@ export function useGroupStudyRoom(
       .on(RoomEvent.LocalTrackPublished, bump)
       .on(RoomEvent.LocalTrackUnpublished, bump)
       .on(RoomEvent.ActiveSpeakersChanged, bump)
+      .on(RoomEvent.Reconnecting, () => {
+        if (!cancelled) {
+          setConnectionState('connecting');
+        }
+      })
+      .on(RoomEvent.Reconnected, () => {
+        if (!cancelled) {
+          setConnectionState('connected');
+          syncRemoteVideoTracksRef.current(room);
+          bump();
+        }
+      })
       .on(RoomEvent.Disconnected, (reason?: DisconnectReason) => {
-        if (cancelled) {
+        audioSessionStarted = false;
+        void AudioSession.stopAudioSession().catch(() => undefined);
+        setCameraEnabled(false);
+        setMicEnabled(true);
+
+        if (cancelled || intentionalLeaveRef.current) {
           return;
         }
         if (reason === DisconnectReason.PARTICIPANT_REMOVED) {
@@ -314,9 +395,15 @@ export function useGroupStudyRoom(
           },
         });
         await AudioSession.startAudioSession();
+        audioSessionStarted = true;
+        if (cancelled) {
+          audioSessionStarted = false;
+          await AudioSession.stopAudioSession().catch(() => undefined);
+          return;
+        }
 
         const creds = await fetchLiveKitToken(roomId);
-        if (cancelled) {
+        if (cancelled || intentionalLeaveRef.current) {
           return;
         }
 
@@ -339,7 +426,21 @@ export function useGroupStudyRoom(
         setCameraEnabled(false);
         setConnectionState('connected');
         bump();
+
+        // Schedule proactive token refresh before short-lived 15m JWT expiry
+        const ttlSec = creds.ttlSeconds ?? 900;
+        if (ttlSec >= 120) {
+          tokenRefreshTimer = setTimeout(() => {
+            if (!cancelled) {
+              setConnectAttempt((n) => n + 1);
+            }
+          }, (ttlSec - 45) * 1000);
+        }
       } catch (err) {
+        if (audioSessionStarted) {
+          audioSessionStarted = false;
+          await AudioSession.stopAudioSession().catch(() => undefined);
+        }
         if (!cancelled) {
           setConnectionState('error');
           setConnectionError(redactErrorForUser(err));
@@ -349,13 +450,23 @@ export function useGroupStudyRoom(
 
     return () => {
       cancelled = true;
+      if (tokenRefreshTimer) {
+        clearTimeout(tokenRefreshTimer);
+      }
       roomRef.current = null;
-      void room.disconnect();
-      void AudioSession.stopAudioSession();
+      void room.disconnect().catch(() => undefined);
+      if (audioSessionStarted) {
+        audioSessionStarted = false;
+        void AudioSession.stopAudioSession().catch(() => undefined);
+      }
     };
   }, [connectAttempt, roomId, userId, validRoomId]);
 
+<<<<<<< HEAD
   // Private Supabase Realtime channel for room membership & anonymous vote-to-kick
+=======
+  // Supabase Realtime channel for room membership, ended state, and vote refreshes
+>>>>>>> 66acf41 (4th commit)
   useEffect(() => {
     if (!validRoomId || !userId) {
       return;
@@ -372,46 +483,15 @@ export function useGroupStudyRoom(
           queryKey: queryKeys.groupStudy.roomMembers(roomId),
         });
       })
-      .on('broadcast', { event: 'kick_vote_started' }, ({ payload }) => {
-        if (!isMounted || !payload?.voteId) {
-          return;
-        }
-        setActiveVote({
-          voteId: String(payload.voteId),
-          roomId,
-          targetUserId: String(payload.targetUserId),
-          targetDisplayName: sanitizePlainText(
-            String(payload.targetDisplayName ?? 'Participant'),
-            50,
-          ),
-          yesCount: Number(payload.yesCount ?? 1),
-          activeMemberCount: Number(payload.activeMemberCount ?? 3),
-          expiresAt: String(payload.expiresAt),
-        });
-        setHasVotedOnCurrent(false);
-      })
-      .on('broadcast', { event: 'kick_vote_updated' }, ({ payload }) => {
-        if (!isMounted || !payload?.voteId) {
-          return;
-        }
-        setActiveVote((prev) =>
-          prev && prev.voteId === payload.voteId
-            ? {
-                ...prev,
-                yesCount: Number(payload.yesCount ?? prev.yesCount),
-              }
-            : prev,
-        );
-      })
-      .on('broadcast', { event: 'kick_vote_passed' }, ({ payload }) => {
+      .on('broadcast', { event: 'kick_vote_refresh' }, () => {
         if (!isMounted) {
           return;
         }
-        setActiveVote(null);
-        setHasVotedOnCurrent(false);
+        void refreshOpenVoteRef.current();
         void client.invalidateQueries({
           queryKey: queryKeys.groupStudy.roomMembers(roomId),
         });
+<<<<<<< HEAD
 
         if (payload?.targetUserId === userId) {
           void supabase
@@ -429,14 +509,56 @@ export function useGroupStudyRoom(
               }
             });
         }
+=======
+>>>>>>> 66acf41 (4th commit)
       })
       .on('broadcast', { event: 'kick_vote_expired' }, () => {
         if (!isMounted) {
           return;
         }
-        setActiveVote(null);
+        setActiveVoteRaw(null);
         setHasVotedOnCurrent(false);
       })
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'study_room_members',
+          filter: `room_id=eq.${roomId}`,
+        },
+        () => {
+          if (!isMounted) {
+            return;
+          }
+          void client.invalidateQueries({
+            queryKey: queryKeys.groupStudy.roomMembers(roomId),
+          });
+        },
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'study_rooms',
+          filter: `id=eq.${roomId}`,
+        },
+        (change) => {
+          if (!isMounted) {
+            return;
+          }
+          const updated = change.new as { status?: string };
+          if (updated.status === 'ended' && !intentionalLeaveRef.current) {
+            setConnectionError('This study room session has ended.');
+            setConnectionState('disconnected');
+            void roomRef.current?.disconnect().catch(() => undefined);
+          }
+          void client.invalidateQueries({
+            queryKey: queryKeys.groupStudy.room(roomId),
+          });
+        },
+      )
       .subscribe();
 
     return () => {
@@ -545,8 +667,14 @@ export function useGroupStudyRoom(
 
   const leaveMutation = useMutation({
     mutationFn: async () => {
-      await roomRef.current?.disconnect();
-      await leaveStudyRoom(roomId);
+      intentionalLeaveRef.current = true;
+      try {
+        await roomRef.current?.disconnect();
+        await leaveStudyRoom(roomId);
+      } catch (err) {
+        intentionalLeaveRef.current = false;
+        throw err;
+      }
     },
     onSettled: () => {
       void client.invalidateQueries({ queryKey: queryKeys.groupStudy.all });
@@ -596,7 +724,8 @@ export function useGroupStudyRoom(
         visibleKeys.size === 0 ||
         visibleKeys.has(participant.identity);
       const isVideoPaused =
-        !isLocal && (audioOnlyMode || !isAppActive || !isVisible);
+        !isLocal &&
+        (audioOnlyMode || !isAppActive || isChatOverlayOpen || !isVisible);
 
       return {
         key: participant.identity,
@@ -611,7 +740,23 @@ export function useGroupStudyRoom(
         participant,
       };
     });
-  }, [audioOnlyMode, isAppActive, memberProfileMap, renderTick, visibleKeys]);
+  }, [
+    audioOnlyMode,
+    isAppActive,
+    isChatOverlayOpen,
+    memberProfileMap,
+    renderTick,
+    visibleKeys,
+  ]);
+
+  const isRoomDataError =
+    isRoomDetailsError || isRoomMembersError || Boolean(voteLoadError);
+
+  const retryRoomData = useCallback(() => {
+    void refetchRoomDetails();
+    void refetchRoomMembers();
+    void refreshOpenVote();
+  }, [refetchRoomDetails, refetchRoomMembers, refreshOpenVote]);
 
   return {
     roomDetails,
@@ -621,6 +766,8 @@ export function useGroupStudyRoom(
     connectionError,
     mediaError,
     kickedMessage,
+    isRoomDataError,
+    roomDataError: voteLoadError,
     micEnabled,
     cameraEnabled,
     audioOnlyMode,
@@ -628,7 +775,9 @@ export function useGroupStudyRoom(
     hasVotedOnCurrent,
     chatMessages,
     retryConnect: () => setConnectAttempt((n) => n + 1),
+    retryRoomData,
     setVisibleParticipantKeys: setVisibleKeys,
+    setIsChatOverlayOpen,
     toggleMic,
     toggleCamera,
     toggleAudioOnlyMode,

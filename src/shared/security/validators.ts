@@ -42,6 +42,7 @@ export const studyNicheSchema = z.enum(STUDY_NICHES, {
 });
 
 const UUID_REGEX =
+<<<<<<< HEAD
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function isUuid(value?: string | null): value is string {
@@ -81,14 +82,27 @@ export function isHttpsUrl(url?: string | null): url is string {
   }
 }
 
+=======
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(value?: string | null): value is string {
+  return typeof value === 'string' && UUID_REGEX.test(value.trim());
+}
+
+>>>>>>> 66acf41 (4th commit)
 export const avatarUrlSchema = z
   .string()
   .trim()
+  .max(500, 'Avatar URL must be at most 500 characters')
   .url('Avatar URL must be a valid URL')
+<<<<<<< HEAD
   .refine(
     (url) => isHttpsUrl(url),
     'Avatar URL must use HTTPS with a public domain',
   )
+=======
+  .refine((url) => isHttpsUrl(url), 'Avatar URL must use a valid HTTPS URL without embedded credentials')
+>>>>>>> 66acf41 (4th commit)
   .nullable()
   .optional();
 
@@ -139,6 +153,28 @@ function isDevMode(): boolean {
 }
 
 /**
+<<<<<<< HEAD
+=======
+ * Verifies an external image or resource URL strictly uses HTTPS.
+ */
+export function isHttpsUrl(url?: string | null): url is string {
+  if (!url || url.trim().length > 500) {
+    return false;
+  }
+  try {
+    const parsed = new URL(url.trim());
+    return (
+      parsed.protocol === 'https:' &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+>>>>>>> 66acf41 (4th commit)
  * Strips control characters, zero-width evasion chars, and HTML tags (closed
  * or unclosed) while preserving benign math comparisons like "x < 5".
  */
@@ -189,14 +225,32 @@ export function redactErrorForUser(error: unknown): string {
   }
 
   const rawMessage =
-    error instanceof Error
-      ? error.message
-      : error &&
-          typeof error === 'object' &&
-          'message' in error &&
-          typeof (error as { message: unknown }).message === 'string'
-        ? (error as { message: string }).message
-        : null;
+    typeof error === 'string'
+      ? error
+      : error instanceof Error
+        ? error.message
+        : error &&
+            typeof error === 'object' &&
+            'message' in error &&
+            typeof (error as { message: unknown }).message === 'string'
+          ? (error as { message: string }).message
+          : null;
+
+  const rawCode =
+    error &&
+    typeof error === 'object' &&
+    'code' in error &&
+    typeof (error as { code: unknown }).code === 'string'
+      ? (error as { code: string }).code.toLowerCase()
+      : '';
+
+  const rawStatus =
+    error &&
+    typeof error === 'object' &&
+    'status' in error &&
+    typeof (error as { status: unknown }).status === 'number'
+      ? (error as { status: number }).status
+      : null;
 
   if (!rawMessage) {
     return 'Something went wrong. Please try again.';
@@ -204,42 +258,8 @@ export function redactErrorForUser(error: unknown): string {
 
   const msg = rawMessage.toLowerCase();
 
-  if (msg.includes('invalid login credentials')) {
-    return 'Incorrect email or password.';
-  }
-  if (msg.includes('email not confirmed')) {
-    return 'Please verify your email address before signing in.';
-  }
-  if (msg.includes('user already registered')) {
-    return 'An account with this email already exists.';
-  }
-  if (msg.includes('rate limit') || msg.includes('too many')) {
-    return 'Too many attempts. Please wait a moment and try again.';
-  }
-  if (msg.includes('sending confirmation email') || msg.includes('smtp')) {
-    return 'Unable to send confirmation email. Check Supabase Email/SMTP settings.';
-  }
-  if (msg.includes('database error saving new user')) {
-    return 'Unable to initialize your profile on signup.';
-  }
-  if (msg.includes('redirect') && msg.includes('uri')) {
-    return 'Redirect URL mismatch in app/Supabase Auth settings.';
-  }
-  if (msg.includes('password')) {
-    return 'Password does not meet account requirements.';
-  }
-  if (
-    msg.includes('network') ||
-    msg.includes('fetch') ||
-    msg.includes('timed out')
-  ) {
-    return 'Network connection error. Check your internet and try again.';
-  }
-  if (msg.includes('row-level security') || msg.includes('permission denied')) {
-    return 'You do not have permission to perform this action.';
-  }
-
-  // Allow safe user-facing messages tagged by EdgeFunctionError (4xx validation/cooldowns)
+  // Preserve safe, explicitly tagged client-facing validation / cooldown messages
+  // before broad substring classifiers can accidentally mask them.
   if (
     error &&
     typeof error === 'object' &&
@@ -248,6 +268,77 @@ export function redactErrorForUser(error: unknown): string {
     !SENSITIVE_ERROR_PATTERN.test(rawMessage)
   ) {
     return sanitizePlainText(rawMessage, 240);
+  }
+
+  if (msg.includes('invalid login credentials') || rawCode === 'invalid_credentials') {
+    return 'Incorrect email or password.';
+  }
+  if (msg.includes('email not confirmed') || rawCode === 'email_not_confirmed') {
+    return 'Please verify your email address before signing in.';
+  }
+  if (
+    (msg.includes('already') && msg.includes('registered')) ||
+    rawCode === 'user_already_exists' ||
+    rawCode === 'email_exists'
+  ) {
+    return 'An account with this email already exists. Try signing in instead.';
+  }
+  if (
+    msg.includes('provider is not enabled') ||
+    msg.includes('unsupported provider') ||
+    rawCode === 'oauth_provider_not_supported'
+  ) {
+    return 'This sign-in option is not enabled yet. Please use Email & Password.';
+  }
+  if (msg.includes('signups not allowed') || rawCode === 'signup_disabled') {
+    return 'New account sign-ups are temporarily disabled.';
+  }
+  if (
+    rawCode === 'email_address_invalid' ||
+    msg.includes('unable to validate email address') ||
+    (msg.includes('email address') && msg.includes('invalid'))
+  ) {
+    return 'Please enter a valid, active email address.';
+  }
+  if (
+    rawCode === 'over_email_send_rate_limit' ||
+    rawCode === 'over_request_rate_limit' ||
+    rawStatus === 429 ||
+    msg.includes('for security purposes, you can only request this after') ||
+    msg.includes('rate limit') ||
+    msg.includes('too many')
+  ) {
+    const waitMatch = msg.match(/after\s+(\d+)\s+seconds?/);
+    if (waitMatch?.[1]) {
+      return `Please wait ${waitMatch[1]} seconds before trying again.`;
+    }
+    return 'Too many attempts right now. Please wait a minute and try again.';
+  }
+  if (msg.includes('sending confirmation email') || msg.includes('smtp')) {
+    return 'Unable to send confirmation email right now. Please try again shortly.';
+  }
+  if (msg.includes('database error saving new user')) {
+    return 'Unable to initialize your profile on signup.';
+  }
+  if (msg.includes('redirect') && (msg.includes('uri') || msg.includes('url'))) {
+    return 'Redirect URL mismatch in app/Supabase Auth settings.';
+  }
+  if (msg.includes('same password') || msg.includes('different from the old')) {
+    return 'Choose a new password that differs from your current password.';
+  }
+  if (rawCode === 'weak_password' || msg.includes('password')) {
+    return 'Password does not meet account requirements (min 8 chars with a letter and number).';
+  }
+  if (
+    msg.includes('network request failed') ||
+    msg === 'failed to fetch' ||
+    msg.includes('timed out') ||
+    msg.includes('network error')
+  ) {
+    return 'Network connection error. Check your internet and try again.';
+  }
+  if (msg.includes('row-level security') || msg.includes('permission denied')) {
+    return 'You do not have permission to perform this action.';
   }
 
   return 'Unable to complete request. Please try again.';

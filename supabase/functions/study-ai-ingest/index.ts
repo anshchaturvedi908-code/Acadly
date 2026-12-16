@@ -1,8 +1,19 @@
+import { getDocument, VerbosityLevel } from 'npm:pdfjs-serverless@2.1.2';
+
 import {
+<<<<<<< HEAD
   handleCorsPreflight,
+=======
+>>>>>>> 66acf41 (4th commit)
   jsonResponse,
   parseJsonBody,
+  preflightResponse,
 } from '../_shared/cors.ts';
+import {
+  DocumentExtractionError,
+  extractStudyDocumentText,
+  MAX_EXTRACTED_DOCUMENT_CHARS,
+} from '../_shared/documentExtractor.ts';
 import { enforceRateLimit } from '../_shared/rateLimit.ts';
 import { sanitizePlainText } from '../_shared/sanitize.ts';
 import {
@@ -11,6 +22,7 @@ import {
 } from '../_shared/supabaseClient.ts';
 
 interface IngestPayload {
+  mode?: 'sprint' | 'tutor_only';
   durationMinutes?: number;
   subjectTopic?: string;
   pastedNotes?: string;
@@ -19,29 +31,35 @@ interface IngestPayload {
   mimeType?: string;
 }
 
-const MAX_CONTEXT_CHARS = 30_000;
+const MAX_CONTEXT_CHARS = MAX_EXTRACTED_DOCUMENT_CHARS;
+const TUTOR_ONLY_CONTEXT_TTL_MS = 4 * 60 * 60_000;
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set([
   'application/pdf',
   'text/plain',
   'text/markdown',
 ]);
 
-function decodePdfLiteralString(raw: string): string {
-  // Handle UTF-16BE BOM (\xFE\xFF) strings produced by some PDF generators
-  if (
-    raw.length >= 4 &&
-    raw.charCodeAt(0) === 0xfe &&
-    raw.charCodeAt(1) === 0xff
-  ) {
-    let out = '';
-    for (let i = 2; i + 1 < raw.length; i += 2) {
-      const code = (raw.charCodeAt(i) << 8) | raw.charCodeAt(i + 1);
-      if (code >= 32 || code === 10 || code === 9) {
-        out += String.fromCharCode(code);
-      }
-    }
-    return out;
+function isSafeUserStoragePath(path: string, userId: string): boolean {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    return false;
   }
+  if (
+    !path.startsWith(`${userId}/`) ||
+    !decoded.startsWith(`${userId}/`) ||
+    path.includes('..') ||
+    decoded.includes('..') ||
+    path.includes('\\') ||
+    decoded.includes('\\') ||
+    path.includes('//') ||
+    decoded.includes('//')
+  ) {
+    return false;
+  }
+<<<<<<< HEAD
 
   return raw
     .replace(/\\([0-7]{1,3})/g, (_m, oct: string) =>
@@ -209,11 +227,18 @@ async function extractTextFromFile(
     .join(' ')
     .replace(/\s+/g, ' ')
     .trim();
+=======
+  return true;
+>>>>>>> 66acf41 (4th commit)
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') {
+<<<<<<< HEAD
     return handleCorsPreflight(req);
+=======
+    return preflightResponse(req);
+>>>>>>> 66acf41 (4th commit)
   }
 
   if (req.method !== 'POST') {
@@ -221,7 +246,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   let fileStoragePathToCleanup: string | null = null;
-  let userClientForCleanup: ReturnType<typeof createUserSupabaseClient> | null =
+  let adminClientForCleanup: ReturnType<typeof createAdminSupabaseClient> | null =
     null;
 
   try {
@@ -231,7 +256,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     const userClient = createUserSupabaseClient(authHeader);
-    userClientForCleanup = userClient;
     const {
       data: { user },
       error: authError,
@@ -239,6 +263,28 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     if (authError || !user) {
       return jsonResponse({ error: 'Unauthorized' }, 401, undefined, req);
+<<<<<<< HEAD
+=======
+    }
+
+    const adminClient = createAdminSupabaseClient();
+    adminClientForCleanup = adminClient;
+
+    const parsedBody = await parseJsonBody<IngestPayload>(req);
+    if ('errorResponse' in parsedBody) {
+      return parsedBody.errorResponse;
+    }
+    const body = parsedBody.data;
+
+    const rawFilePath =
+      typeof body.fileStoragePath === 'string'
+        ? body.fileStoragePath.trim() || null
+        : null;
+    if (rawFilePath && isSafeUserStoragePath(rawFilePath, user.id)) {
+      // Register validated path BEFORE rate-limit/validation checks so early
+      // failures still purge temporary uploaded files reliably in finally.
+      fileStoragePathToCleanup = rawFilePath;
+>>>>>>> 66acf41 (4th commit)
     }
 
     const rateLimitRes = await enforceRateLimit(
@@ -252,13 +298,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return rateLimitRes;
     }
 
-    const parsedBody = await parseJsonBody<IngestPayload>(req);
-    if ('errorResponse' in parsedBody) {
-      return parsedBody.errorResponse;
+    if (
+      body.mode !== undefined &&
+      body.mode !== 'sprint' &&
+      body.mode !== 'tutor_only'
+    ) {
+      return jsonResponse(
+        { error: 'Unsupported study ingest mode' },
+        400,
+        undefined,
+        req,
+      );
     }
-    const body = parsedBody.data;
-    const durationMinutes = Number(body.durationMinutes ?? 25);
 
+    const isTutorOnly = body.mode === 'tutor_only';
+    const durationMinutes = isTutorOnly
+      ? 25
+      : Number(body.durationMinutes ?? 25);
     if (
       !Number.isInteger(durationMinutes) ||
       durationMinutes < 5 ||
@@ -280,10 +336,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       typeof body.pastedNotes === 'string'
         ? sanitizePlainText(body.pastedNotes, MAX_CONTEXT_CHARS) || null
         : null;
-    const fileStoragePath =
-      typeof body.fileStoragePath === 'string'
-        ? body.fileStoragePath.trim() || null
-        : null;
+    const fileStoragePath = rawFilePath;
     const fileName =
       typeof body.fileName === 'string'
         ? sanitizePlainText(body.fileName, 255) || null
@@ -318,6 +371,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     let sourceType: 'topic' | 'notes' | 'file' = 'topic';
 
     if (fileStoragePath) {
+<<<<<<< HEAD
       const safeStoragePathPattern = new RegExp(
         `^${user.id}/[A-Za-z0-9._-]{1,120}$`,
       );
@@ -325,11 +379,31 @@ Deno.serve(async (req: Request): Promise<Response> => {
         !safeStoragePathPattern.test(fileStoragePath) ||
         fileStoragePath.includes('..')
       ) {
+=======
+      if (!isSafeUserStoragePath(fileStoragePath, user.id)) {
+>>>>>>> 66acf41 (4th commit)
         return jsonResponse({ error: 'Forbidden file path' }, 403, undefined, req);
       }
 
-      fileStoragePathToCleanup = fileStoragePath;
-      const { data: blob, error: downloadError } = await userClient.storage
+      // Check stored object metadata size BEFORE downloading into Edge Function RAM
+      const objectLeafName = fileStoragePath.slice(user.id.length + 1);
+      const { data: listedObjects } = await adminClient.storage
+        .from('study-materials')
+        .list(user.id, { search: objectLeafName, limit: 10 });
+      const matchingObj = (listedObjects ?? []).find(
+        (obj) => obj.name === objectLeafName,
+      );
+      const reportedSize = Number(matchingObj?.metadata?.size ?? 0);
+      if (reportedSize > MAX_UPLOAD_BYTES) {
+        return jsonResponse(
+          { error: 'Study file must be 10 MB or smaller' },
+          413,
+          undefined,
+          req,
+        );
+      }
+
+      const { data: blob, error: downloadError } = await adminClient.storage
         .from('study-materials')
         .download(fileStoragePath);
 
@@ -342,10 +416,31 @@ Deno.serve(async (req: Request): Promise<Response> => {
         );
       }
 
-      extractedFileText = sanitizePlainText(
-        await extractTextFromFile(blob, body.mimeType, fileName ?? undefined),
-        MAX_CONTEXT_CHARS,
-      );
+      if (blob.size > MAX_UPLOAD_BYTES) {
+        return jsonResponse(
+          { error: 'Study file must be 10 MB or smaller' },
+          413,
+          undefined,
+          req,
+        );
+      }
+
+      const fileBytes = new Uint8Array(await blob.arrayBuffer());
+      extractedFileText = await extractStudyDocumentText({
+        bytes: fileBytes,
+        mimeType: body.mimeType,
+        fileName,
+        maxChars: MAX_CONTEXT_CHARS,
+        openPdfDocument: (data) =>
+          getDocument({
+            data,
+            verbosity: VerbosityLevel.ERRORS,
+            isEvalSupported: false,
+            useSystemFonts: true,
+            useWasm: false,
+            disableFontFace: true,
+          }),
+      });
       sourceType = 'file';
     } else if (pastedNotes) {
       sourceType = 'notes';
@@ -353,63 +448,75 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     const contextSections: string[] = [];
     if (subjectTopic) {
-      contextSections.push(`Subject / Topic: ${subjectTopic}`);
+      contextSections.push(`Subject/Topic: ${subjectTopic}`);
     }
     if (pastedNotes) {
       contextSections.push(`Study Notes:\n${pastedNotes}`);
     }
     if (extractedFileText) {
-      contextSections.push(
-        `Uploaded Document (${fileName ?? 'material'}):\n${extractedFileText}`,
-      );
+      contextSections.push(`Extracted Document Content:\n${extractedFileText}`);
     }
 
-    const combinedContext = contextSections
+    const studyContext = contextSections
       .join('\n\n')
+      .trim()
       .slice(0, MAX_CONTEXT_CHARS);
 
-    if (combinedContext.trim().length < 3) {
+    if (studyContext.length < 2) {
       return jsonResponse(
-        { error: 'Could not extract readable study content from input' },
+        {
+          error:
+            'Could not extract readable study content from the provided input or file.',
+        },
         400,
         undefined,
         req,
       );
     }
 
-    const { data: profile } = await userClient
-      .from('public_profiles')
+    const { data: profile } = await adminClient
+      .from('profiles')
       .select('study_niche')
       .eq('id', user.id)
       .maybeSingle();
 
     const studyNiche = profile?.study_niche ?? 'Other';
-    const title =
-      subjectTopic ??
-      fileName?.replace(/\.[^.]+$/, '') ??
-      (pastedNotes ? pastedNotes.slice(0, 60) : 'Focus Study Session');
+    const derivedTitle = sanitizePlainText(
+      subjectTopic ||
+        fileName?.replace(/\.[^.]+$/, '') ||
+        pastedNotes?.split(/\r?\n/)[0] ||
+        `${studyNiche} Focus Sprint`,
+      120,
+    );
 
     const nowMs = Date.now();
-    const startedAt = new Date(nowMs).toISOString();
-    const endsAt = new Date(nowMs + durationMinutes * 60_000).toISOString();
+    const startedAt = isTutorOnly ? null : new Date(nowMs).toISOString();
+    const endsAt = isTutorOnly
+      ? null
+      : new Date(nowMs + durationMinutes * 60_000).toISOString();
     const contextExpiresAt = new Date(
-      nowMs + (durationMinutes + 1440) * 60_000,
+      isTutorOnly
+        ? nowMs + TUTOR_ONLY_CONTEXT_TTL_MS
+        : nowMs + (durationMinutes + 120) * 60_000,
     ).toISOString();
 
+<<<<<<< HEAD
     const adminClient = createAdminSupabaseClient();
+=======
+>>>>>>> 66acf41 (4th commit)
     const { data: session, error: insertError } = await adminClient
       .from('study_ai_sessions')
       .insert({
         user_id: user.id,
-        title: title.slice(0, 120),
+        title: derivedTitle || `${studyNiche} Focus Sprint`,
         study_niche: studyNiche,
         duration_minutes: durationMinutes,
         subject_topic: subjectTopic,
         source_type: sourceType,
         source_file_name: fileName,
-        study_context: combinedContext,
+        study_context: studyContext,
         context_expires_at: contextExpiresAt,
-        status: 'active',
+        status: isTutorOnly ? 'setup' : 'active',
         started_at: startedAt,
         ends_at: endsAt,
       })
@@ -419,19 +526,40 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .single();
 
     if (insertError || !session) {
+<<<<<<< HEAD
       return jsonResponse({ error: 'Failed to create study session' }, 500, undefined, req);
+=======
+      return jsonResponse(
+        { error: 'Failed to create study session' },
+        500,
+        undefined,
+        req,
+      );
+>>>>>>> 66acf41 (4th commit)
     }
 
     return jsonResponse({ session }, 200, undefined, req);
   } catch (err) {
+    if (err instanceof DocumentExtractionError) {
+      return jsonResponse({ error: err.message }, err.status, undefined, req);
+    }
     console.error(
       '[study-ai-ingest] error:',
       err instanceof Error ? err.message : 'unknown',
     );
+<<<<<<< HEAD
     return jsonResponse({ error: 'Internal server error' }, 500, undefined, req);
+=======
+    return jsonResponse(
+      { error: 'Internal server error' },
+      500,
+      undefined,
+      req,
+    );
+>>>>>>> 66acf41 (4th commit)
   } finally {
-    if (fileStoragePathToCleanup && userClientForCleanup) {
-      await userClientForCleanup.storage
+    if (fileStoragePathToCleanup && adminClientForCleanup) {
+      await adminClientForCleanup.storage
         .from('study-materials')
         .remove([fileStoragePathToCleanup])
         .catch(() => undefined);

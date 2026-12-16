@@ -7,12 +7,16 @@ import { useIsOffline } from '@shared/api';
 import { redactErrorForUser, sanitizePlainText } from '@shared/security';
 import {
   Button,
-  Input,
+  hairline,
+  PressableScale,
   radii,
   Screen,
+  SkeletonBox,
   spacing,
   StatusBanner,
+  tabularNums,
   type ThemeColors,
+  typography,
   useTheme,
   useThemeStyles,
 } from '@shared/ui';
@@ -40,6 +44,22 @@ const LazyWellbeingTrendChart = React.lazy(() =>
 );
 
 type Props = NativeStackScreenProps<WellbeingStackParamList, 'WellbeingHome'>;
+
+const MOOD_STEPS = ['Low', 'Down', 'Steady', 'Good', 'Great'] as const;
+const STRESS_STEPS = [
+  'Calm',
+  'Mild',
+  'Moderate',
+  'High',
+  'Overloaded',
+] as const;
+const ENERGY_STEPS = [
+  'Drained',
+  'Tired',
+  'Balanced',
+  'Alert',
+  'Energized',
+] as const;
 
 function parseStrictSleepHours(raw: string): number | null {
   const normalized = raw.trim().replace(',', '.');
@@ -73,7 +93,7 @@ export function WellbeingScreen({ navigation }: Props) {
   const generateReport = useGenerateWellbeingReport(userId);
 
   const [moodScore, setMoodScore] = useState(3);
-  const [sleepHoursText, setSleepHoursText] = useState('7');
+  const [sleepHoursText, setSleepHoursText] = useState('7.5');
   const [stressLevel, setStressLevel] = useState(3);
   const [energyLevel, setEnergyLevel] = useState(3);
   const [adaptiveScore, setAdaptiveScore] = useState(3);
@@ -87,7 +107,7 @@ export function WellbeingScreen({ navigation }: Props) {
     () => parseStrictSleepHours(sleepHoursText),
     [sleepHoursText],
   );
-  const effectiveSleepForPrompt = parsedSleepHours ?? 7;
+  const effectiveSleepForPrompt = parsedSleepHours ?? 7.5;
 
   const adaptivePrompt = useMemo(
     () =>
@@ -100,21 +120,34 @@ export function WellbeingScreen({ navigation }: Props) {
     [effectiveSleepForPrompt, energyLevel, moodScore, stressLevel],
   );
 
-  // Reset adaptive rating when the adaptive follow-up question changes
-  const prevQuestionRef = useRef(adaptivePrompt.question);
-  useEffect(() => {
-    if (prevQuestionRef.current !== adaptivePrompt.question) {
-      prevQuestionRef.current = adaptivePrompt.question;
-      setAdaptiveScore(3);
-    }
-  }, [adaptivePrompt.question]);
-
   const logs = logsData?.logs ?? [];
   const daysLogged = logsData?.daysLogged ?? 0;
   const latestLog = logs[0];
   const latestReport = reports[0];
   const todayLocalDate = getLocalCalendarDate();
-  const hasTodayLog = logs.some((entry) => entry.logDate === todayLocalDate);
+  const todayLog = logs.find((entry) => entry.logDate === todayLocalDate);
+  const hasTodayLog = Boolean(todayLog);
+
+  // Prefill today's check-in inputs cleanly on initial load without wiping user edits
+  const hydratedTodayRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!todayLog) {
+      return;
+    }
+    const stamp = `${todayLog.logDate}:${todayLog.id}`;
+    if (hydratedTodayRef.current === stamp) {
+      return;
+    }
+    hydratedTodayRef.current = stamp;
+    setMoodScore(todayLog.moodScore);
+    setSleepHoursText(String(todayLog.sleepHours));
+    setStressLevel(todayLog.stressLevel);
+    setEnergyLevel(todayLog.energyLevel);
+    if (todayLog.adaptiveScore !== null) {
+      setAdaptiveScore(todayLog.adaptiveScore);
+    }
+    setReflectionNote(todayLog.reflectionNote ?? '');
+  }, [todayLog]);
 
   const liveCrisisDetected = detectClientCrisisKeywords(reflectionNote);
   const persistentCrisisActive =
@@ -122,6 +155,12 @@ export function WellbeingScreen({ navigation }: Props) {
     logs.some((entry) => entry.crisisKeywordFlagged) ||
     Boolean(latestReport?.crisis_flagged) ||
     latestReport?.screening_level === 'high_distress';
+
+  const handleStepSleep = (delta: number) => {
+    const base = parsedSleepHours ?? 7.5;
+    const next = Math.max(0, Math.min(24, Math.round((base + delta) * 2) / 2));
+    setSleepHoursText(next % 1 === 0 ? `${next}` : next.toFixed(1));
+  };
 
   const handleSaveCheckIn = async () => {
     if (saveLog.isPending || isOffline) {
@@ -146,12 +185,9 @@ export function WellbeingScreen({ navigation }: Props) {
         energyLevel,
         adaptiveQuestion: adaptivePrompt.question,
         adaptiveScore,
-        // Send raw crisis-checked string so server runs pre-strip detection + sanitize
-        reflectionNote: liveCrisisDetected
-          ? reflectionNote.trim().slice(0, 1000)
-          : cleanReflection || undefined,
+        reflectionNote: cleanReflection || undefined,
       });
-      setReflectionNote('');
+      setReflectionNote(cleanReflection);
       setBanner({
         tone: 'success',
         message:
@@ -182,15 +218,20 @@ export function WellbeingScreen({ navigation }: Props) {
     }
   };
 
+  const hasSleepError =
+    sleepHoursText.trim().length > 0 && parsedSleepHours === null;
+
   return (
     <Screen>
-      <Text style={styles.title} accessibilityRole="header">
-        Student Wellbeing
-      </Text>
-      <Text style={styles.subtitle}>
-        Encrypted daily check-ins, study-stress pattern tracking, and
-        non-diagnostic wellness screenings.
-      </Text>
+      <View style={styles.header}>
+        <Text style={styles.title} accessibilityRole="header">
+          Student Wellbeing
+        </Text>
+        <Text style={styles.subtitle}>
+          Private encrypted reflection journal, study-stress patterns, and
+          non-diagnostic wellness screenings.
+        </Text>
+      </View>
 
       {persistentCrisisActive ? <CrisisHelplineBanner prominent /> : null}
 
@@ -219,11 +260,11 @@ export function WellbeingScreen({ navigation }: Props) {
       {latestReport?.recommend_professional_support ? (
         <View style={styles.counselorAlertCard}>
           <Text style={styles.counselorAlertTitle}>
-            Connect with a Counselor
+            Supportive Care Recommended
           </Text>
           <Text style={styles.counselorAlertBody}>
-            Your recent Wellbeing &amp; Stress Screening suggests talking with a
-            verified counselor could be helpful.
+            Your recent screening suggests connecting with a verified student
+            counselor could be helpful.
           </Text>
           <Button
             label="Browse Verified Counselors"
@@ -232,13 +273,19 @@ export function WellbeingScreen({ navigation }: Props) {
         </View>
       ) : null}
 
+      {/* Daily Check-In Studio Card */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Daily Adaptive Check-In</Text>
-        {hasTodayLog ? (
-          <Text style={styles.savedNote}>
-            Today’s check-in is saved — submitting again updates today’s entry.
-          </Text>
-        ) : null}
+        <View style={styles.cardHeaderRow}>
+          <View>
+            <Text style={styles.cardTitle}>Daily Reflection</Text>
+            <Text style={styles.cardDateCaption}>{todayLocalDate}</Text>
+          </View>
+          {hasTodayLog ? (
+            <View style={styles.savedPill}>
+              <Text style={styles.savedPillText}>Logged Today</Text>
+            </View>
+          ) : null}
+        </View>
 
         <ScaleSelector
           label="1. Overall Mood"
@@ -246,27 +293,73 @@ export function WellbeingScreen({ navigation }: Props) {
           onChange={setMoodScore}
           lowLabel="Very Low"
           highLabel="Great"
+          stepLabels={MOOD_STEPS}
+          tone="primary"
         />
 
-        <Input
-          label="2. Sleep Last Night (Hours)"
-          value={sleepHoursText}
-          onChangeText={setSleepHoursText}
-          keyboardType="decimal-pad"
-          placeholder="7.5"
-          error={
-            sleepHoursText.trim().length > 0 && parsedSleepHours === null
-              ? 'Enter a number from 0 to 24 (e.g. 7.5)'
-              : null
-          }
-        />
+        {/* Tactile Sleep Stepper (0-24 hrs) */}
+        <View style={styles.sleepBlock}>
+          <View style={styles.sleepLabelRow}>
+            <Text style={styles.sectionLabel}>2. Sleep Last Night</Text>
+            <Text style={styles.sleepRangeHint}>0 – 24 hrs</Text>
+          </View>
+
+          <View
+            style={[
+              styles.sleepStepperCard,
+              hasSleepError && styles.sleepStepperError,
+            ]}
+          >
+            <PressableScale
+              accessibilityLabel="Decrease sleep by 0.5 hours"
+              onPress={() => handleStepSleep(-0.5)}
+              scaleTo={0.94}
+              style={styles.sleepStepBtn}
+            >
+              <Text style={[styles.sleepStepText, tabularNums]}>− 0.5</Text>
+            </PressableScale>
+
+            <View style={styles.sleepReadout}>
+              <TextInput
+                accessibilityLabel="Sleep hours last night"
+                value={sleepHoursText}
+                onChangeText={setSleepHoursText}
+                keyboardType="decimal-pad"
+                returnKeyType="done"
+                placeholder="7.5"
+                placeholderTextColor={colors.textMuted}
+                keyboardAppearance={isDark ? 'dark' : 'light'}
+                maxLength={5}
+                style={[styles.sleepInputValue, tabularNums]}
+              />
+              <Text style={styles.sleepUnit}>hrs</Text>
+            </View>
+
+            <PressableScale
+              accessibilityLabel="Increase sleep by 0.5 hours"
+              onPress={() => handleStepSleep(0.5)}
+              scaleTo={0.94}
+              style={styles.sleepStepBtn}
+            >
+              <Text style={[styles.sleepStepText, tabularNums]}>+ 0.5</Text>
+            </PressableScale>
+          </View>
+
+          {hasSleepError ? (
+            <Text style={styles.errorCaption} accessibilityRole="alert">
+              Enter a number from 0 to 24 (for example, 7.5).
+            </Text>
+          ) : null}
+        </View>
 
         <ScaleSelector
-          label="3. Study Stress Level"
+          label="3. Study Stress"
           value={stressLevel}
           onChange={setStressLevel}
           lowLabel="Calm"
           highLabel="Overwhelmed"
+          stepLabels={STRESS_STEPS}
+          tone="warm"
         />
 
         <ScaleSelector
@@ -275,39 +368,60 @@ export function WellbeingScreen({ navigation }: Props) {
           onChange={setEnergyLevel}
           lowLabel="Drained"
           highLabel="Energized"
+          stepLabels={ENERGY_STEPS}
+          tone="primary"
         />
 
-        <ScaleSelector
-          label={`5. ${adaptivePrompt.question}`}
-          value={adaptiveScore}
-          onChange={setAdaptiveScore}
-          lowLabel={adaptivePrompt.lowLabel}
-          highLabel={adaptivePrompt.highLabel}
-        />
+        {/* Warm Editorial Callout for Question 5 */}
+        <View style={styles.adaptiveCallout}>
+          <Text style={styles.adaptiveEyebrow}>Adaptive Follow-Up · Q5</Text>
+          <Text style={styles.adaptivePromptText}>
+            {adaptivePrompt.question}
+          </Text>
+          <ScaleSelector
+            label="Your response"
+            value={adaptiveScore}
+            onChange={setAdaptiveScore}
+            lowLabel={adaptivePrompt.lowLabel}
+            highLabel={adaptivePrompt.highLabel}
+            tone="warm"
+            compactBottom
+          />
+        </View>
 
-        <Text style={styles.reflectionLabel}>
-          Private Reflection (encrypted at rest)
-        </Text>
-        <TextInput
-          accessibilityLabel="Private reflection note"
-          style={styles.reflectionInput}
-          multiline
-          textAlignVertical="top"
-          value={reflectionNote}
-          onChangeText={setReflectionNote}
-          placeholder="Optional note on how your study week feels…"
-          placeholderTextColor={colors.textMuted}
-          keyboardAppearance={isDark ? 'dark' : 'light'}
-          maxLength={1000}
-        />
+        {/* Stationery Journal Note */}
+        <View style={styles.journalCard}>
+          <View style={styles.journalHeader}>
+            <Text style={styles.journalTitle}>Private Reflection</Text>
+            <Text style={styles.journalEncryptedTag}>Encrypted</Text>
+          </View>
+          <TextInput
+            accessibilityLabel="Private reflection note"
+            style={styles.journalInput}
+            multiline
+            textAlignVertical="top"
+            value={reflectionNote}
+            onChangeText={setReflectionNote}
+            placeholder="Write freely about how your study rhythm or focus feels today..."
+            placeholderTextColor={colors.textMuted}
+            keyboardAppearance={isDark ? 'dark' : 'light'}
+            maxLength={1000}
+          />
+          <View style={styles.journalFooter}>
+            <Text style={styles.journalCue}>Only readable by your account</Text>
+            <Text style={[styles.journalCount, tabularNums]}>
+              {reflectionNote.length} / 1000
+            </Text>
+          </View>
+        </View>
 
         <Button
           label={
             isOffline
-              ? 'Offline — Cannot Sync Check-In'
+              ? 'Offline · Cannot Sync Check-In'
               : hasTodayLog
-                ? "Update Today's Encrypted Check-In"
-                : 'Save Encrypted Check-In'
+                ? "Update Today's Check-In"
+                : 'Save Private Check-In'
           }
           loading={saveLog.isPending}
           disabled={isOffline || parsedSleepHours === null}
@@ -315,53 +429,73 @@ export function WellbeingScreen({ navigation }: Props) {
         />
       </View>
 
-      {logs.length > 0 ? (
-        <Suspense fallback={null}>
-          <LazyWellbeingTrendChart logs={logs} />
-        </Suspense>
-      ) : null}
+      {/* 14-Day Visualization & Unlock Progress */}
+      <Suspense
+        fallback={
+          <View style={styles.chartSkeleton}>
+            <SkeletonBox width="52%" height={18} borderRadius={radii.sm} />
+            <SkeletonBox width="100%" height={108} borderRadius={radii.md} />
+          </View>
+        }
+      >
+        <LazyWellbeingTrendChart logs={logs} daysLogged={daysLogged} />
+      </Suspense>
 
+      {/* Understated Non-Judgmental Passive Signals */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Passive Study Pattern Signals</Text>
+        <Text style={styles.cardTitle}>Gentle Pattern Signals</Text>
+        <Text style={styles.passiveSubtitle}>
+          Observed automatically over the past 7 days to support balance—never
+          judged or penalized.
+        </Text>
         {isLogsLoading ? (
-          <Text style={styles.muted}>Loading pattern metrics…</Text>
+          <View style={styles.chipRow}>
+            <SkeletonBox width="48%" height={56} borderRadius={radii.md} />
+            <SkeletonBox width="48%" height={56} borderRadius={radii.md} />
+          </View>
         ) : isLogsError ? (
           <Text style={styles.muted}>
-            Pattern metrics unavailable until connection returns.
+            Pattern signals are unavailable until connection returns.
           </Text>
         ) : (
-          <View style={styles.metricsRow}>
-            <View style={styles.metricBox}>
-              <Text style={styles.metricValue}>
-                {latestLog?.lateNightStudyStreak ?? 0}
+          <View style={styles.chipRow}>
+            <View style={styles.insightChip}>
+              <Text style={[styles.insightValue, tabularNums]}>
+                {latestLog?.lateNightStudyStreak ?? 0}d
               </Text>
-              <Text style={styles.metricLabel}>Late-Night Sessions (7d)</Text>
+              <Text style={styles.insightLabel}>Late-night study streak</Text>
             </View>
-            <View style={styles.metricBox}>
-              <Text style={styles.metricValue}>
+            <View style={styles.insightChip}>
+              <Text style={[styles.insightValue, tabularNums]}>
                 {latestLog?.skippedSessionsCount ?? 0}
               </Text>
-              <Text style={styles.metricLabel}>Skipped Sessions (7d)</Text>
+              <Text style={styles.insightLabel}>Skipped sprints (7d)</Text>
             </View>
           </View>
         )}
       </View>
 
+      {/* 7-14 Day AI Screening Digest Card */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>
-          7–14 Day Wellbeing &amp; Stress Screening
-        </Text>
+        <View style={[styles.cardHeaderRow, styles.compactHeaderRow]}>
+          <Text style={styles.cardTitle}>7–14 Day Wellness Screening</Text>
+          <View style={styles.daysBadge}>
+            <Text style={[styles.daysBadgeText, tabularNums]}>
+              {daysLogged} / 7 days
+            </Text>
+          </View>
+        </View>
         <Text style={styles.body}>
-          Check-ins logged in the last 14 days: {daysLogged} / 7 minimum
-          required.
+          Synthesizes mood, sleep, and study stress themes across your check-ins
+          into a calm, non-diagnostic summary.
         </Text>
 
         <Button
           label={
             isOffline
-              ? 'Offline — Reconnect to Generate Report'
+              ? 'Offline · Reconnect to Generate'
               : daysLogged >= 7
-                ? 'Generate Wellbeing & Stress Screening'
+                ? 'Generate Wellness Screening'
                 : `Log ${Math.max(1, 7 - daysLogged)} More Day(s) to Unlock`
           }
           loading={generateReport.isPending}
@@ -372,7 +506,7 @@ export function WellbeingScreen({ navigation }: Props) {
 
         {latestReport ? (
           <Button
-            label="View Latest Screening Report"
+            label="Open Latest Screening Digest"
             variant="secondary"
             onPress={() =>
               navigation.navigate('WellbeingReport', {
@@ -383,10 +517,12 @@ export function WellbeingScreen({ navigation }: Props) {
         ) : null}
       </View>
 
+      {/* Counselor Directory */}
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Counselor Support Directory</Text>
         <Text style={styles.body}>
-          Filter verified student counselors by language, fee, and availability.
+          Browse verified student counselors by language, fee tier, and open
+          windows.
         </Text>
         <Button
           label="Connect with a Counselor"
@@ -406,17 +542,19 @@ export function WellbeingScreen({ navigation }: Props) {
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
+    header: {
+      marginBottom: spacing.xl,
+      gap: spacing.xs,
+    },
     title: {
+      ...typography.title,
       fontSize: 26,
-      fontWeight: '700',
       color: colors.text,
-      marginBottom: spacing.xs,
     },
     subtitle: {
+      ...typography.body,
       fontSize: 14,
-      lineHeight: 20,
       color: colors.textSecondary,
-      marginBottom: spacing.xl,
     },
     errorBox: {
       marginBottom: spacing.md,
@@ -425,34 +563,194 @@ const createStyles = (colors: ThemeColors) =>
       marginBottom: spacing.sm,
     },
     card: {
-      backgroundColor: colors.surface,
-      borderRadius: radii.lg,
+      ...hairline.card(colors),
       padding: spacing.lg,
-      borderWidth: 1,
-      borderColor: colors.border,
       marginBottom: spacing.lg,
     },
-    cardTitle: {
-      fontSize: 16,
-      fontWeight: '700',
-      color: colors.text,
-      marginBottom: spacing.md,
+    cardHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+      marginBottom: spacing.lg,
     },
-    savedNote: {
-      fontSize: 12,
+    compactHeaderRow: {
+      marginBottom: spacing.xs,
+    },
+    cardTitle: {
+      ...typography.heading,
+      fontSize: 17,
+      color: colors.text,
+    },
+    cardDateCaption: {
+      ...typography.caption,
+      color: colors.textMuted,
+      marginTop: 2,
+      fontWeight: '400',
+    },
+    savedPill: {
+      backgroundColor: colors.successSoft,
+      borderWidth: 1,
+      borderColor: colors.successBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 3,
+    },
+    savedPillText: {
+      fontSize: 11,
       fontWeight: '600',
       color: colors.successText,
-      backgroundColor: colors.successSoft,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.xs,
-      borderRadius: radii.sm,
-      marginBottom: spacing.md,
     },
-    body: {
-      fontSize: 13,
-      lineHeight: 19,
+    sectionLabel: {
+      ...typography.label,
+      fontSize: 14,
+      color: colors.text,
+    },
+    sleepBlock: {
+      marginBottom: spacing.xl,
+      gap: spacing.sm,
+    },
+    sleepLabelRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    sleepRangeHint: {
+      ...typography.caption,
+      color: colors.textMuted,
+      fontWeight: '400',
+    },
+    sleepStepperCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      padding: spacing.xs,
+      gap: spacing.sm,
+    },
+    sleepStepperError: {
+      borderColor: colors.dangerText,
+      backgroundColor: colors.dangerSoft,
+    },
+    sleepStepBtn: {
+      minHeight: 44,
+      minWidth: 68,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.sm,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    sleepStepText: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: colors.text,
+    },
+    sleepReadout: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      justifyContent: 'center',
+      gap: 6,
+    },
+    sleepInputValue: {
+      minWidth: 52,
+      textAlign: 'center',
+      fontSize: 28,
+      fontWeight: '700',
+      color: colors.text,
+      paddingVertical: 2,
+    },
+    sleepUnit: {
+      ...typography.subheading,
+      fontSize: 15,
       color: colors.textSecondary,
-      marginBottom: spacing.md,
+    },
+    errorCaption: {
+      ...typography.caption,
+      color: colors.dangerText,
+    },
+    adaptiveCallout: {
+      backgroundColor: colors.accentSoft,
+      borderWidth: 1,
+      borderColor: colors.accentBorder,
+      borderLeftWidth: 3,
+      borderLeftColor: colors.accent,
+      borderRadius: radii.md,
+      padding: spacing.lg,
+      marginBottom: spacing.xl,
+      gap: spacing.sm,
+    },
+    adaptiveEyebrow: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.accentText,
+      letterSpacing: 0.3,
+    },
+    adaptivePromptText: {
+      ...typography.subheading,
+      fontSize: 14,
+      lineHeight: 20,
+      color: colors.text,
+      marginBottom: spacing.xs,
+    },
+    journalCard: {
+      backgroundColor: colors.background,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      marginBottom: spacing.lg,
+      overflow: 'hidden',
+    },
+    journalHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: spacing.md,
+      paddingTop: spacing.md,
+    },
+    journalTitle: {
+      ...typography.label,
+      color: colors.text,
+    },
+    journalEncryptedTag: {
+      ...typography.caption,
+      fontSize: 11,
+      color: colors.primaryText,
+    },
+    journalInput: {
+      minHeight: 112,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      fontSize: 15,
+      lineHeight: 22,
+      color: colors.text,
+    },
+    journalFooter: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    journalCue: {
+      ...typography.caption,
+      fontSize: 11,
+      color: colors.textSecondary,
+      fontWeight: '400',
+    },
+    journalCount: {
+      ...typography.caption,
+      fontSize: 11,
+      color: colors.textMuted,
     },
     counselorAlertCard: {
       backgroundColor: colors.primarySoft,
@@ -461,61 +759,71 @@ const createStyles = (colors: ThemeColors) =>
       borderWidth: 1,
       borderColor: colors.primaryBorder,
       marginBottom: spacing.lg,
+      gap: spacing.xs,
     },
     counselorAlertTitle: {
-      fontSize: 16,
-      fontWeight: '700',
+      ...typography.subheading,
       color: colors.primaryText,
-      marginBottom: spacing.xs,
     },
     counselorAlertBody: {
-      fontSize: 13,
-      lineHeight: 19,
+      ...typography.body,
+      fontSize: 13.5,
       color: colors.text,
+      marginBottom: spacing.sm,
+    },
+    passiveSubtitle: {
+      ...typography.caption,
+      color: colors.textSecondary,
+      fontWeight: '400',
+      lineHeight: 18,
+      marginTop: spacing.xs,
       marginBottom: spacing.md,
     },
-    reflectionLabel: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: colors.text,
-      marginBottom: spacing.xs,
-    },
-    reflectionInput: {
-      minHeight: 90,
-      backgroundColor: colors.background,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: radii.md,
-      padding: spacing.md,
-      fontSize: 14,
-      color: colors.text,
-      marginBottom: spacing.lg,
-    },
-    metricsRow: {
+    chipRow: {
       flexDirection: 'row',
-      gap: spacing.md,
+      gap: spacing.sm,
     },
-    metricBox: {
+    insightChip: {
       flex: 1,
-      backgroundColor: colors.background,
-      borderRadius: radii.md,
-      padding: spacing.md,
+      backgroundColor: colors.surfaceMuted,
       borderWidth: 1,
       borderColor: colors.border,
-      alignItems: 'center',
+      borderRadius: radii.md,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.md,
+      gap: 2,
     },
-    metricValue: {
+    insightValue: {
       fontSize: 22,
-      fontWeight: '800',
-      color: colors.primaryText,
+      fontWeight: '700',
+      color: colors.text,
     },
-    metricLabel: {
-      fontSize: 12,
+    insightLabel: {
+      ...typography.caption,
       color: colors.textSecondary,
-      textAlign: 'center',
-      marginTop: 4,
+      fontWeight: '400',
+    },
+    daysBadge: {
+      backgroundColor: colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 3,
+    },
+    daysBadgeText: {
+      ...typography.caption,
+      color: colors.textSecondary,
+    },
+    body: {
+      ...typography.body,
+      fontSize: 14,
+      color: colors.textSecondary,
+      marginTop: spacing.xs,
+      marginBottom: spacing.md,
     },
     muted: {
+      ...typography.body,
       fontSize: 14,
       color: colors.textSecondary,
     },
@@ -523,10 +831,18 @@ const createStyles = (colors: ThemeColors) =>
       marginBottom: spacing.sm,
     },
     disclaimer: {
-      fontSize: 11,
-      lineHeight: 16,
+      ...typography.caption,
+      fontSize: 11.5,
+      lineHeight: 17,
       color: colors.textMuted,
       textAlign: 'center',
+      marginBottom: spacing.lg,
+      fontWeight: '400',
+    },
+    chartSkeleton: {
+      ...hairline.card(colors),
+      padding: spacing.lg,
+      gap: spacing.md,
       marginBottom: spacing.lg,
     },
   });

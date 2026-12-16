@@ -1,6 +1,6 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, type TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, type TextInput, View } from 'react-native';
 
 import { useIsOffline } from '@shared/api';
 import { redactErrorForUser, signInSchema } from '@shared/security';
@@ -11,10 +11,13 @@ import {
   spacing,
   StatusBanner,
   type ThemeColors,
+  ThemeToggleBar,
+  typography,
   useThemeStyles,
 } from '@shared/ui';
 
 import { signInWithEmail } from '../api/authApi';
+import { AuthHeader } from '../components/AuthHeader';
 import { OAuthButtons } from '../components/OAuthButtons';
 import { useAuth } from '../context/AuthContext';
 import type { AuthStackParamList } from '../../../navigation/types';
@@ -81,78 +84,80 @@ export function SignInScreen({ navigation }: Props) {
 
   return (
     <Screen>
-      <View style={styles.header}>
-        <Text style={styles.brand}>StudySync</Text>
-        <Text style={styles.title} accessibilityRole="header">
-          Welcome back
-        </Text>
-        <Text style={styles.subtitle}>
-          Sign in to access your study rooms, AI tutor, and wellbeing tracker.
-        </Text>
-      </View>
+      <AuthHeader
+        title="Sign in to your studio"
+        subtitle="Enter your email and password to join study rooms, focus timers, and check-ins."
+      />
 
       {bannerError ? <StatusBanner message={bannerError} tone="error" /> : null}
 
-      <Input
-        label="Email"
-        value={email}
-        onChangeText={setEmail}
-        autoCapitalize="none"
-        autoComplete="email"
-        keyboardType="email-address"
-        textContentType="emailAddress"
-        returnKeyType="next"
-        onSubmitEditing={() => passwordInputRef.current?.focus()}
-        placeholder="you@example.com"
-        error={fieldErrors.email}
-      />
+      <View style={styles.form}>
+        <Input
+          label="Email"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          autoComplete="email"
+          keyboardType="email-address"
+          textContentType="emailAddress"
+          returnKeyType="next"
+          onSubmitEditing={() => passwordInputRef.current?.focus()}
+          placeholder="you@example.com"
+          error={fieldErrors.email}
+        />
 
-      <Input
-        ref={passwordInputRef}
-        label="Password"
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry={!showPassword}
-        autoComplete="password"
-        textContentType="password"
-        returnKeyType="done"
-        onSubmitEditing={() => void handleSignIn()}
-        placeholder="Enter your password"
-        error={fieldErrors.password}
-      />
+        <Input
+          ref={passwordInputRef}
+          label="Password"
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry={!showPassword}
+          autoComplete="password"
+          textContentType="password"
+          returnKeyType="done"
+          onSubmitEditing={() => void handleSignIn()}
+          placeholder="Enter your password"
+          labelActionLabel={showPassword ? 'Hide' : 'Show'}
+          onLabelActionPress={() => setShowPassword((prev) => !prev)}
+          error={fieldErrors.password}
+          containerStyle={styles.passwordInput}
+        />
 
-      <Button
-        label={showPassword ? 'Hide Password' : 'Show Password'}
-        variant="ghost"
-        onPress={() => setShowPassword((prev) => !prev)}
-        style={styles.togglePasswordButton}
-      />
+        <View style={styles.forgotRow}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={submitting}
+            hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+            onPress={() => navigation.navigate('ForgotPassword')}
+          >
+            <Text style={styles.forgotText}>Forgot password?</Text>
+          </Pressable>
+        </View>
 
-      <Button
-        label={isOffline ? 'Offline — Reconnect to Sign In' : 'Sign In'}
-        loading={submitting}
-        disabled={isOffline}
-        onPress={() => void handleSignIn()}
-      />
+        <Button
+          label={isOffline ? 'Offline · Reconnect to Sign In' : 'Sign In'}
+          loading={submitting}
+          disabled={isOffline}
+          onPress={() => void handleSignIn()}
+        />
 
-      <Button
-        label="Forgot password?"
-        variant="ghost"
-        disabled={submitting}
-        onPress={() => navigation.navigate('ForgotPassword')}
-        style={styles.forgotButton}
-      />
-
-      <OAuthButtons disabled={submitting} onError={setBannerError} />
+        <OAuthButtons disabled={submitting} onError={setBannerError} />
+      </View>
 
       <View style={styles.footer}>
         <Text style={styles.footerText}>New to StudySync?</Text>
-        <Button
-          label="Create an account"
-          variant="ghost"
+        <Pressable
+          accessibilityRole="button"
           disabled={submitting}
+          hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
           onPress={() => navigation.navigate('SignUp')}
-        />
+        >
+          <Text style={styles.footerLink}>Create an account</Text>
+        </Pressable>
+      </View>
+
+      <View style={styles.themeBlock}>
+        <ThemeToggleBar compact />
       </View>
     </Screen>
   );
@@ -160,45 +165,39 @@ export function SignInScreen({ navigation }: Props) {
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    header: {
-      marginTop: spacing.lg,
-      marginBottom: spacing.xl,
+    form: {
+      gap: spacing.xs,
     },
-    brand: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: colors.primaryText,
-      letterSpacing: 0.8,
-      textTransform: 'uppercase',
-      marginBottom: spacing.xs,
-    },
-    title: {
-      fontSize: 28,
-      fontWeight: '700',
-      color: colors.text,
-      marginBottom: spacing.xs,
-    },
-    subtitle: {
-      fontSize: 15,
-      lineHeight: 22,
-      color: colors.textSecondary,
-    },
-    togglePasswordButton: {
-      alignSelf: 'flex-end',
-      minHeight: 44,
-      marginTop: -spacing.sm,
+    passwordInput: {
       marginBottom: spacing.sm,
-      paddingHorizontal: spacing.sm,
     },
-    forgotButton: {
-      marginTop: spacing.xs,
+    forgotRow: {
+      alignItems: 'flex-end',
+      marginBottom: spacing.lg,
+    },
+    forgotText: {
+      ...typography.caption,
+      fontWeight: '600',
+      color: colors.primaryText,
     },
     footer: {
-      marginTop: spacing.xl,
+      flexDirection: 'row',
+      justifyContent: 'center',
       alignItems: 'center',
+      gap: spacing.xs,
+      marginTop: spacing.xl,
     },
     footerText: {
+      ...typography.body,
       fontSize: 14,
       color: colors.textSecondary,
+    },
+    footerLink: {
+      ...typography.label,
+      fontSize: 14,
+      color: colors.primaryText,
+    },
+    themeBlock: {
+      marginTop: spacing.xl,
     },
   });

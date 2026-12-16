@@ -1,7 +1,14 @@
 import React from 'react';
 import { Alert, Linking, StyleSheet, Text, View } from 'react-native';
 
-import { Button, radii, spacing, type ThemeColors, useThemeStyles } from '@shared/ui';
+import {
+  Button,
+  radii,
+  spacing,
+  type ThemeColors,
+  typography,
+  useThemeStyles,
+} from '@shared/ui';
 
 import { CRISIS_HELPLINES } from '../utils/wellbeingSafety';
 
@@ -9,6 +16,10 @@ interface CrisisHelplineBannerProps {
   prominent?: boolean;
 }
 
+/**
+ * High-contrast crisis helpline card (urgent when distress/crisis is flagged; calm reference otherwise)
+ * with direct `tel:` links to Tele-MANAS (14416) and Kiran (1800-599-0019).
+ */
 export function CrisisHelplineBanner({
   prominent = true,
 }: CrisisHelplineBannerProps) {
@@ -88,23 +99,26 @@ const createStyles = (colors: ThemeColors) =>
     urgent: {
       backgroundColor: colors.dangerSoft,
       borderColor: colors.dangerBorderStrong,
+      borderLeftWidth: 4,
+      borderLeftColor: colors.danger,
     },
     subtle: {
       backgroundColor: colors.surface,
       borderColor: colors.border,
     },
     title: {
-      fontSize: 15,
-      fontWeight: '700',
+      ...typography.subheading,
       color: colors.text,
       marginBottom: spacing.xs,
     },
     urgentTitle: {
       color: colors.dangerText,
+      fontWeight: '700',
     },
     body: {
-      fontSize: 13,
-      lineHeight: 19,
+      ...typography.body,
+      fontSize: 13.5,
+      lineHeight: 20,
       color: colors.textSecondary,
       marginBottom: spacing.md,
     },
@@ -112,6 +126,6 @@ const createStyles = (colors: ThemeColors) =>
       gap: spacing.sm,
     },
     callButton: {
-      minHeight: 44,
+      minHeight: 48,
     },
   });

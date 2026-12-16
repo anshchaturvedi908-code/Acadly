@@ -12,7 +12,8 @@ const SEVERE_DISTRESS_PATTERNS: readonly RegExp[] = [
   /\bkill\s+(myself|me)\b/i,
   /\b(end|ending)\s+(my\s+life|it\s+all)\b/i,
   /\btake\s+my\s+own\s+life\b/i,
-  /\b((want|don'?t\s+want|do\s+not\s+want)\s+to|wanna)\s+(die|live)\b/i,
+  /\b((want|wishing)\s+to|wanna)\s+die\b/i,
+  /\b(don'?t|do\s+not)\s+want\s+to\s+live\b/i,
   /\b(wish|wishing)\s+i\s+(was|were)\s+dead\b/i,
   /\bbetter\s+off\s+dead\b/i,
   /\bself[- ]?harm(ing)?\b/i,
@@ -50,7 +51,7 @@ export function detectCrisisKeywords(text?: string | null): boolean {
 function toBase64(bytes: Uint8Array): string {
   let binary = '';
   for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
+    binary += String.fromCharCode(bytes[i] ?? 0);
   }
   return btoa(binary);
 }
@@ -64,6 +65,7 @@ function fromBase64(b64: string): Uint8Array {
   return bytes;
 }
 
+<<<<<<< HEAD
 const v1KeyCache = new Map<string, CryptoKey>();
 const v2BaseKeyCache = new Map<string, CryptoKey>();
 
@@ -71,6 +73,18 @@ async function deriveLegacyV1Key(secret: string): Promise<CryptoKey> {
   const cached = v1KeyCache.get(secret);
   if (cached) {
     return cached;
+=======
+const HKDF_SALT = encoder.encode('studysync-wellbeing-hkdf-salt-2026');
+const HKDF_INFO_V2 = encoder.encode('studysync:wellbeing:aes256gcm:v2');
+
+const keyCache = new Map<string, CryptoKey>();
+
+async function deriveLegacyV1Key(secret: string): Promise<CryptoKey> {
+  const cacheKey = `v1:${secret}`;
+  const existing = keyCache.get(cacheKey);
+  if (existing) {
+    return existing;
+>>>>>>> 66acf41 (4th commit)
   }
   const digest = await crypto.subtle.digest('SHA-256', encoder.encode(secret));
   const key = await crypto.subtle.importKey(
@@ -80,6 +94,7 @@ async function deriveLegacyV1Key(secret: string): Promise<CryptoKey> {
     false,
     ['decrypt'],
   );
+<<<<<<< HEAD
   v1KeyCache.set(secret, key);
   return key;
 }
@@ -108,12 +123,44 @@ async function deriveHkdfV2Key(
       hash: 'SHA-256',
       salt,
       info: encoder.encode(`studysync-wellbeing-v2:${userId}`),
+=======
+  keyCache.set(cacheKey, key);
+  return key;
+}
+
+async function deriveHkdfV2Key(secret: string): Promise<CryptoKey> {
+  const cacheKey = `v2:${secret}`;
+  const existing = keyCache.get(cacheKey);
+  if (existing) {
+    return existing;
+  }
+  const baseKey = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    'HKDF',
+    false,
+    ['deriveKey'],
+  );
+  const derived = await crypto.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: HKDF_SALT,
+      info: HKDF_INFO_V2,
+>>>>>>> 66acf41 (4th commit)
     },
     baseKey,
     { name: 'AES-GCM', length: 256 },
     false,
+<<<<<<< HEAD
     [usage],
   );
+=======
+    ['encrypt', 'decrypt'],
+  );
+  keyCache.set(cacheKey, derived);
+  return derived;
+>>>>>>> 66acf41 (4th commit)
 }
 
 export async function encryptWellbeingText(
@@ -125,8 +172,12 @@ export async function encryptWellbeingText(
     return null;
   }
 
+<<<<<<< HEAD
   const secret = getWellbeingEncryptionKey();
   const salt = crypto.getRandomValues(new Uint8Array(16));
+=======
+  const key = await deriveHkdfV2Key(getWellbeingEncryptionKey());
+>>>>>>> 66acf41 (4th commit)
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveHkdfV2Key(secret, salt, userId, 'encrypt');
   const aad = encoder.encode(userId);
@@ -136,12 +187,17 @@ export async function encryptWellbeingText(
     encoder.encode(trimmed),
   );
 
+<<<<<<< HEAD
   return `v2:${toBase64(salt)}:${toBase64(iv)}:${toBase64(new Uint8Array(cipherBuffer))}`;
+=======
+  return `v2:${toBase64(iv)}:${toBase64(new Uint8Array(cipherBuffer))}`;
+>>>>>>> 66acf41 (4th commit)
 }
 
 async function tryDecryptWithSecret(
   ciphertext: string,
   userId: string,
+<<<<<<< HEAD
   secret: string,
 ): Promise<string> {
   const aad = encoder.encode(userId);
@@ -207,5 +263,46 @@ export async function decryptWellbeingText(
       primaryErr instanceof Error ? primaryErr.message : 'unknown',
     );
     return null;
+=======
+): Promise<string | null> {
+  if (!ciphertext || (!ciphertext.startsWith('v1:') && !ciphertext.startsWith('v2:'))) {
+    return null;
   }
+
+  const parts = ciphertext.split(':');
+  const [version, ivB64, dataB64] = parts;
+  if (parts.length !== 3 || !version || !ivB64 || !dataB64) {
+    return null;
+  }
+
+  const iv = fromBase64(ivB64);
+  const data = fromBase64(dataB64);
+  const aad = encoder.encode(userId);
+
+  const secrets = [getWellbeingEncryptionKey()];
+  const prevSecret = getPreviousWellbeingEncryptionKey();
+  if (prevSecret) {
+    secrets.push(prevSecret);
+>>>>>>> 66acf41 (4th commit)
+  }
+
+  for (const secret of secrets) {
+    try {
+      const key =
+        version === 'v2'
+          ? await deriveHkdfV2Key(secret)
+          : await deriveLegacyV1Key(secret);
+      const plainBuffer = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv, additionalData: aad },
+        key,
+        data,
+      );
+      return decoder.decode(plainBuffer);
+    } catch {
+      // Try next fallback key version if rotated
+    }
+  }
+
+  console.error('[wellbeingCrypto] decryption failed for all configured keys');
+  return null;
 }

@@ -12,17 +12,21 @@ async function checkReachability(): Promise<boolean> {
   }
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 3500);
+  const timeoutId = setTimeout(() => controller.abort(), 2000);
 
   try {
     const env = getClientEnv();
     const response = await fetch(`${env.supabaseUrl}/auth/v1/health`, {
       method: 'GET',
       headers: { apikey: env.supabaseAnonKey },
+      redirect: 'manual',
       signal: controller.signal,
     });
-    // Any HTTP response (even 401/404) proves network reachability
-    return response.status >= 100;
+    // Reject captive-portal redirects and 5xx outages while accepting 2xx/4xx API responses
+    if (response.type === 'opaqueredirect') {
+      return false;
+    }
+    return response.status >= 200 && response.status < 500;
   } catch {
     return false;
   } finally {
@@ -30,19 +34,41 @@ async function checkReachability(): Promise<boolean> {
   }
 }
 
+export function triggerNetworkRecheck(): void {
+  const seq = ++probeSequence;
+  void checkReachability().then((online) => {
+    if (seq === probeSequence) {
+      onlineManager.setOnline(online);
+    }
+  });
+}
+
 /**
- * Integrates TanStack Query `onlineManager` with AppState and periodic reachability
- * checks so mutations pause cleanly and cached views remain available offline.
+ * Integrates TanStack Query `onlineManager` with AppState and adaptive reachability
+ * polling (every 8s while offline, 20s while online) so transitions recover promptly.
  */
 export function registerNetworkStatusMonitor(): () => void {
   let active = true;
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+
+  const scheduleNext = (online: boolean) => {
+    if (!active) {
+      return;
+    }
+    if (timerId) {
+      clearTimeout(timerId);
+    }
+    timerId = setTimeout(sync, online ? 20_000 : 8_000);
+  };
 
   const sync = () => {
     const seq = ++probeSequence;
     void checkReachability().then((online) => {
-      if (active && seq === probeSequence) {
-        onlineManager.setOnline(online);
+      if (!active || seq !== probeSequence) {
+        return;
       }
+      onlineManager.setOnline(online);
+      scheduleNext(online);
     });
   };
 
@@ -56,8 +82,6 @@ export function registerNetworkStatusMonitor(): () => void {
       }
     },
   );
-
-  const intervalId = setInterval(sync, 20_000);
 
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
     const onOnline = () => {
@@ -74,7 +98,9 @@ export function registerNetworkStatusMonitor(): () => void {
     return () => {
       active = false;
       appStateSub.remove();
-      clearInterval(intervalId);
+      if (timerId) {
+        clearTimeout(timerId);
+      }
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
@@ -83,7 +109,9 @@ export function registerNetworkStatusMonitor(): () => void {
   return () => {
     active = false;
     appStateSub.remove();
-    clearInterval(intervalId);
+    if (timerId) {
+      clearTimeout(timerId);
+    }
   };
 }
 

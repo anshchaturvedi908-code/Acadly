@@ -5,7 +5,7 @@ const encoder = new TextEncoder();
 function base64UrlEncode(bytes: Uint8Array): string {
   let binary = '';
   for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
+    binary += String.fromCharCode(bytes[i] ?? 0);
   }
   return btoa(binary)
     .replace(/\+/g, '-')
@@ -47,16 +47,33 @@ export interface LiveKitTokenParams {
   ttlSeconds?: number;
 }
 
+function sanitizeHttpsAvatarUrl(raw: string | null): string | null {
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      return null;
+    }
+    const serialized = parsed.toString();
+    return serialized.length <= 500 ? serialized : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Mints a short-lived LiveKit participant token strictly on the backend.
- * Metadata carries ONLY non-PII `avatarUrl`; display name is set via `name`.
+ * Metadata carries ONLY validated HTTPS `avatarUrl`; display name is set via `name`.
  */
 export async function createLiveKitParticipantToken(
   params: LiveKitTokenParams,
 ): Promise<string> {
   const env = getLiveKitEnv();
   const now = Math.floor(Date.now() / 1000);
-  const ttl = params.ttlSeconds ?? 900; // 15-minute short-lived token
+  const ttl = Math.min(Math.max(30, Math.floor(params.ttlSeconds ?? 900)), 900);
+  const safeAvatarUrl = sanitizeHttpsAvatarUrl(params.avatarUrl);
 
   const payload = {
     iss: env.livekitApiKey,
@@ -66,7 +83,7 @@ export async function createLiveKitParticipantToken(
     jti: crypto.randomUUID(),
     name: params.displayName,
     metadata: JSON.stringify({
-      avatarUrl: params.avatarUrl,
+      avatarUrl: safeAvatarUrl,
     }),
     video: {
       roomJoin: true,

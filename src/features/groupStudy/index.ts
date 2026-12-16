@@ -6,10 +6,12 @@ export {
   fetchLiveKitToken,
   fetchRoomDetails,
   fetchRoomMembersWithProfiles,
+  fetchRoomOpenVote,
   initiateKickVote,
   joinOpenStudyRoom,
   leaveStudyRoom,
   resolveKickVote,
+  sendMatchmakingHeartbeat,
 } from './api/groupStudyApi';
 export {
   useGroupStudyRoom,
@@ -27,6 +29,8 @@ export type {
   ActiveKickVote,
   LiveKitCredentials,
   MatchmakingResponse,
+  OpenRoomUpdateAlert,
+  OpenStudyRoomListItem,
   RoomChatMessage,
   RoomMemberProfile,
   StudyRoomWithHost,

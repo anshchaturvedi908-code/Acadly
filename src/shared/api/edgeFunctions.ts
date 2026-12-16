@@ -33,11 +33,16 @@ async function parseErrorContext(
     typeof responseLike.status === 'number' ? responseLike.status : undefined;
 
   try {
-    const reader =
+    const jsonReader =
       typeof responseLike.clone === 'function'
         ? responseLike.clone()
         : responseLike;
+    const textReader =
+      typeof responseLike.clone === 'function'
+        ? responseLike.clone()
+        : null;
 
+<<<<<<< HEAD
     if (typeof reader.json === 'function') {
       const payload = (await reader.json()) as { error?: unknown } | null;
       if (payload && typeof payload.error === 'string' && payload.error.trim()) {
@@ -46,6 +51,34 @@ async function parseErrorContext(
           status,
           isJsonError: true,
         };
+=======
+    if (typeof jsonReader.json === 'function') {
+      const payload = (await jsonReader.json()) as {
+        error?: unknown;
+        message?: unknown;
+        msg?: unknown;
+        error_description?: unknown;
+      } | null;
+
+      const candidates = [
+        payload?.error,
+        payload?.message,
+        payload?.msg,
+        payload?.error_description,
+      ];
+      for (const candidate of candidates) {
+        if (typeof candidate === 'string' && candidate.trim()) {
+          return { message: candidate.trim(), status };
+        }
+      }
+    }
+
+    const fallbackReader = textReader ?? responseLike;
+    if (typeof fallbackReader.text === 'function') {
+      const text = (await fallbackReader.text()).trim();
+      if (text) {
+        return { message: text.slice(0, 200), status };
+>>>>>>> 66acf41 (4th commit)
       }
     }
   } catch {

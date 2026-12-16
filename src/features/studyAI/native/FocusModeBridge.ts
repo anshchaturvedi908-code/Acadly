@@ -3,6 +3,7 @@ import { NativeModules, Platform } from 'react-native';
 export interface FocusPermissionStatus {
   usageStatsGranted: boolean;
   overlayGranted: boolean;
+  notificationsGranted?: boolean;
   familyControlsAuthorized: boolean;
 }
 
@@ -84,6 +85,7 @@ interface NativeFocusModeSpec {
   getPermissionStatus(): Promise<FocusPermissionStatus>;
   requestUsageStatsPermission?: () => Promise<void>;
   requestOverlayPermission?: () => Promise<void>;
+  requestNotificationPermission?: () => Promise<boolean>;
   requestFamilyControlsAuthorization?: () => Promise<boolean>;
   startFocusSession(
     whitelistedIdentifiers: string[],
@@ -121,6 +123,7 @@ export const FocusModeBridge = {
       return {
         usageStatsGranted: false,
         overlayGranted: false,
+        notificationsGranted: true,
         familyControlsAuthorized: false,
       };
     }
@@ -139,6 +142,16 @@ export const FocusModeBridge = {
       return;
     }
     await nativeModule.requestOverlayPermission();
+  },
+
+  async requestNotificationPermission(): Promise<boolean> {
+    if (
+      Platform.OS !== 'android' ||
+      !nativeModule?.requestNotificationPermission
+    ) {
+      return true;
+    }
+    return nativeModule.requestNotificationPermission();
   },
 
   async requestFamilyControlsAuthorization(): Promise<boolean> {
@@ -163,8 +176,35 @@ export const FocusModeBridge = {
       return false;
     }
     const identifiers = resolvePlatformIdentifiers(whitelistedAppIds);
-    await nativeModule.startFocusSession(identifiers, endsAtEpochMs);
-    return true;
+    try {
+      await nativeModule.startFocusSession(identifiers, endsAtEpochMs);
+      return true;
+    } catch (err) {
+      const code =
+        err &&
+        typeof err === 'object' &&
+        'code' in err &&
+        typeof (err as { code?: unknown }).code === 'string'
+          ? (err as { code: string }).code
+          : '';
+      if (code === 'FOCUS_OVERLAY_PERMISSION_REQUIRED') {
+        throw Object.assign(
+          new Error(
+            'Display over other apps is required for Focus Mode. Open OS Permissions to grant it.',
+          ),
+          { isSafeUserMessage: true },
+        );
+      }
+      if (code === 'FOCUS_USAGE_STATS_REQUIRED') {
+        throw Object.assign(
+          new Error(
+            'App Usage Access is required for Focus Mode. Open OS Permissions to grant it.',
+          ),
+          { isSafeUserMessage: true },
+        );
+      }
+      throw err;
+    }
   },
 
   async stopFocusSession(): Promise<void> {
