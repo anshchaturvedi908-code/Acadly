@@ -31,6 +31,7 @@ import {
 } from '@shared/ui';
 
 import { StudyTutorModal } from '../components/StudyTutorModal';
+import { VoiceTutorCard } from '../components/VoiceTutorCard';
 import {
   useFocusPreferences,
   useStartStudySession,
@@ -492,6 +493,20 @@ export function StudyAIScreen({ navigation }: Props) {
             <Text style={[styles.sectionMeta, tabularNums]}>
               {durationMinutes ? `${durationMinutes} min target` : '5–180 min'}
             </Text>
+          <VoiceTutorCard
+            userId={userId}
+            aiTutorName={profile?.ai_tutor_name ?? 'Anti-Gravity'}
+            isOffline={isOffline}
+            tutorBusy={tutor.sending || tutor.attachingDocument}
+            askQuestion={tutor.sendVoicePrompt}
+          />
+
+          {/* Step 1: Study Material */}
+          <View style={styles.stepHeader}>
+            <View style={styles.stepPill}>
+              <Text style={[styles.stepPillText, tabularNums]}>01</Text>
+            </View>
+            <Text style={styles.stepTitle}>Study Material</Text>
           </View>
 
           <View style={styles.composerCard}>

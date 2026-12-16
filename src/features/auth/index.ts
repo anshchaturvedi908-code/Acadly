@@ -33,6 +33,7 @@ export {
   usePublicProfilesByIds,
   usePublicProfilesByNiche,
   useRemoveAvatar,
+  useUpdateAiTutorName,
   useUpdateProfile,
   useUploadAvatar,
   type UploadAvatarInput,

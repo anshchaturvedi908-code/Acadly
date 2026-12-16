@@ -22,6 +22,7 @@ import {
   fetchPublicProfilesByIds,
   fetchPublicProfilesByNiche,
   removeProfileAvatar,
+  updateMyAiTutorName,
   uploadProfileAvatar,
   upsertMyProfile,
 } from '../api/profileApi';
@@ -104,6 +105,8 @@ export function useUpdateProfile(userId: string) {
         display_name: trimmedName,
         study_niche: input.study_niche,
         avatar_url: nextAvatar,
+        ai_tutor_name:
+          input.ai_tutor_name ?? previousMe?.ai_tutor_name ?? 'Anti-Gravity',
         created_at: previousMe?.created_at ?? nowIso,
         updated_at: nowIso,
       });
@@ -135,6 +138,29 @@ export function useUpdateProfile(userId: string) {
       void client.invalidateQueries({
         queryKey: ['profiles', 'public', 'list'],
       });
+    },
+  });
+}
+
+export function useUpdateAiTutorName(userId: string | null) {
+  const client = useQueryClient();
+
+  return useMutation({
+    mutationFn: (aiTutorName: string) => {
+      if (!userId) {
+        throw new Error('Sign in again to update your AI tutor name.');
+      }
+      return updateMyAiTutorName(userId, aiTutorName);
+    },
+    onSuccess: (profile) => {
+      client.setQueryData(queryKeys.profiles.me(profile.id), profile);
+    },
+    onSettled: () => {
+      if (userId) {
+        void client.invalidateQueries({
+          queryKey: queryKeys.profiles.me(userId),
+        });
+      }
     },
   });
 }

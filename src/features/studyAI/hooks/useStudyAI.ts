@@ -50,7 +50,7 @@ export function useStudySession(sessionId: string) {
   return useQuery({
     queryKey: queryKeys.studyAI.session(sessionId),
     queryFn: () => fetchStudySessionById(sessionId),
-    enabled: isUuid(sessionId),
+    enabled: isValidUuid(sessionId),
   });
 }
 
@@ -110,6 +110,8 @@ export function usePostSessionQuiz(sessionId: string) {
     queryFn: () => generatePostSessionQuiz(sessionId),
     enabled: Boolean(sessionId),
     staleTime: 60_000,
+    enabled: isValidUuid(sessionId),
+    staleTime: Infinity,
   });
 }
 
@@ -450,6 +452,41 @@ export function useStudyTutorController({
     prompt,
   ]);
 
+  const sendVoicePrompt = useCallback(
+    async (voicePrompt: string) => {
+      const trimmed = sanitizePlainText(voicePrompt, 4000);
+      if (!trimmed) {
+        throw new Error('Voice question is empty.');
+      }
+      if (
+        isOffline ||
+        sendingRef.current ||
+        isSending ||
+        attachingRef.current ||
+        isAttachingDocument
+      ) {
+        throw new Error('The Study AI Tutor is not ready for a voice question.');
+      }
+
+      sendingRef.current = true;
+      try {
+        return await askMutateAsync({
+          prompt: trimmed,
+          target: activeTarget,
+        });
+      } finally {
+        sendingRef.current = false;
+      }
+    },
+    [
+      activeTarget,
+      askMutateAsync,
+      isAttachingDocument,
+      isOffline,
+      isSending,
+    ],
+  );
+
   const historyErrorMessage = historyQuery.isError
     ? redactErrorForUser(historyQuery.error)
     : null;
@@ -475,6 +512,7 @@ export function useStudyTutorController({
     clearAttachedDocument: startNewTopic,
     startNewTopic,
     sendPrompt,
+    sendVoicePrompt,
   };
 }
 

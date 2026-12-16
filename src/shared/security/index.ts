@@ -2,11 +2,13 @@ export { secureStorage } from './secureStorage';
 export {
   STUDY_NICHES,
   avatarUrlSchema,
+  aiTutorNameSchema,
   displayNameSchema,
   emailSchema,
   forgotPasswordSchema,
   isHttpsUrl,
   isTrustedRedirectUri,
+  isUuid,
   isValidUuid,
   passwordSchema,
   profileUpdateSchema,

@@ -29,6 +29,7 @@ export {
   useUpdateFocusPreferences,
   useUploadTutorDocument,
 } from './hooks/useStudyAI';
+export { useVoiceTutor } from './hooks/useVoiceTutor';
 export {
   ESSENTIAL_APPS,
   FocusModeBridge,

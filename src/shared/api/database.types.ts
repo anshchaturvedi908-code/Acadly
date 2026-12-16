@@ -5,6 +5,7 @@ export type ProfileRow = {
   display_name: string | null;
   study_niche: StudyNiche | null;
   avatar_url: string | null;
+  ai_tutor_name: string;
   created_at: string;
   updated_at: string;
 };
@@ -200,11 +201,13 @@ export type Database = {
           display_name?: string | null;
           study_niche?: StudyNiche | null;
           avatar_url?: string | null;
+          ai_tutor_name?: string;
         };
         Update: {
           display_name?: string | null;
           study_niche?: StudyNiche | null;
           avatar_url?: string | null;
+          ai_tutor_name?: string;
         };
         Relationships: [];
       };
@@ -428,6 +431,10 @@ export type Database = {
       abandon_study_session: {
         Args: { p_session_id: string };
         Returns: undefined;
+      };
+      get_my_profile: {
+        Args: Record<string, never>;
+        Returns: ProfileRow[];
       };
       finish_study_session_timer: {
         Args: { p_session_id: string };

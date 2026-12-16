@@ -48,14 +48,65 @@ export function isValidUuid(value?: string | null): value is string {
   return typeof value === 'string' && UUID_REGEX.test(value.trim());
 }
 
+export function isUuid(value?: string | null): value is string {
+  return typeof value === 'string' && UUID_REGEX.test(value.trim());
+}
+
+export function isValidUuid(value?: string | null): value is string {
+  return isUuid(value);
+}
+
+const PRIVATE_OR_LOCAL_HOST_REGEX =
+  /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|169\.254\.|0\.|\[::1\]|.*\.local$|.*\.internal$)/i;
+const IP_LITERAL_REGEX = /^(\d{1,3}\.){3}\d{1,3}$|^\[.*\]$/;
+const VALID_PUBLIC_DOMAIN_REGEX = /^[a-z0-9.-]+\.[a-z]{2,}$/i;
+
+/**
+ * Verifies an external image or resource URL strictly uses HTTPS with a public
+ * domain hostname (blocking credentials, IP literals, and loopback/LAN hosts).
+ */
+export function isHttpsUrl(url?: string | null): url is string {
+  if (!url) {
+    return false;
+  }
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      !host ||
+      IP_LITERAL_REGEX.test(host) ||
+      PRIVATE_OR_LOCAL_HOST_REGEX.test(host) ||
+      !VALID_PUBLIC_DOMAIN_REGEX.test(host)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const avatarUrlSchema = z
   .string()
   .trim()
   .max(500, 'Avatar URL must be at most 500 characters')
   .url('Avatar URL must be a valid URL')
   .refine((url) => isHttpsUrl(url), 'Avatar URL must use a valid HTTPS URL without embedded credentials')
+  .refine(
+    (url) => isHttpsUrl(url),
+    'Avatar URL must use HTTPS with a public domain',
+  )
   .nullable()
   .optional();
+
+export const aiTutorNameSchema = z
+  .string()
+  .trim()
+  .min(1, 'AI tutor name cannot be empty')
+  .max(50, 'AI tutor name must be at most 50 characters');
 
 export const signInSchema = z.object({
   email: emailSchema,
@@ -73,6 +124,7 @@ export const profileUpdateSchema = z.object({
   display_name: displayNameSchema,
   study_niche: studyNicheSchema,
   avatar_url: avatarUrlSchema,
+  ai_tutor_name: aiTutorNameSchema.optional(),
 });
 
 export const forgotPasswordSchema = z.object({
