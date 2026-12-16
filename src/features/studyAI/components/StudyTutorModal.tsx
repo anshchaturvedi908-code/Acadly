@@ -51,42 +51,61 @@ interface StudyTutorModalProps {
   error: string | null;
 }
 
+const QUICK_PROMPTS = [
+  'Explain the core fundamentals simply',
+  'Give me a concrete worked example',
+  'Summarize the key exam takeaways',
+] as const;
+
 function TypingDots({ color }: { color: string }) {
-  const pulse = useRef(new Animated.Value(0.3)).current;
+  const dotA = useRef(new Animated.Value(0.3)).current;
+  const dotB = useRef(new Animated.Value(0.3)).current;
+  const dotC = useRef(new Animated.Value(0.3)).current;
 
   useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, {
-          toValue: 1,
-          duration: 500,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulse, {
-          toValue: 0.3,
-          duration: 500,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    loop.start();
+    const createPulse = (anim: Animated.Value, delay: number) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay(delay),
+          Animated.timing(anim, {
+            toValue: 1,
+            duration: 380,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+          Animated.timing(anim, {
+            toValue: 0.25,
+            duration: 380,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+          Animated.delay(240),
+        ]),
+      );
+
+    const a = createPulse(dotA, 0);
+    const b = createPulse(dotB, 140);
+    const c = createPulse(dotC, 280);
+    a.start();
+    b.start();
+    c.start();
     return () => {
-      loop.stop();
+      a.stop();
+      b.stop();
+      c.stop();
     };
-  }, [pulse]);
+  }, [dotA, dotB, dotC]);
 
   return (
     <View style={dotStyles.row}>
       <Animated.View
-        style={[dotStyles.dot, { backgroundColor: color, opacity: pulse }]}
+        style={[dotStyles.dot, { backgroundColor: color, opacity: dotA }]}
       />
       <Animated.View
-        style={[dotStyles.dot, { backgroundColor: color, opacity: pulse }]}
+        style={[dotStyles.dot, { backgroundColor: color, opacity: dotB }]}
       />
       <Animated.View
-        style={[dotStyles.dot, { backgroundColor: color, opacity: pulse }]}
+        style={[dotStyles.dot, { backgroundColor: color, opacity: dotC }]}
       />
     </View>
   );
@@ -96,7 +115,7 @@ const dotStyles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
     paddingVertical: 4,
   },
   dot: {
@@ -132,7 +151,9 @@ function FormattedMessageBody({
               key={`code-${index}`}
               style={[styles.codeBlock, isUser && styles.codeBlockUser]}
             >
-              <Text style={styles.codeText}>{trimmed}</Text>
+              <Text style={[styles.codeText, isUser && styles.codeTextUser]}>
+                {trimmed}
+              </Text>
             </View>
           );
         }
@@ -185,8 +206,8 @@ function FormattedMessageBody({
 }
 
 /**
- * Polished bottom-sheet-style AI Tutor modal with readable concept/code formatting,
- * typing indicator, and smooth keyboard avoidance.
+ * Obsidian studio bottom-sheet AI Tutor modal with quick prompt starters,
+ * terminal-styled code blocks, staggered typing indicator, and smooth keyboard avoidance.
  */
 export function StudyTutorModal({
   visible,
@@ -265,58 +286,66 @@ export function StudyTutorModal({
               },
             ]}
           >
-            <View style={styles.handleRow}>
-              <View style={styles.handle} />
-            </View>
-
-            <View style={styles.header}>
-              <View style={styles.headerMeta}>
-                <Text
-                  style={styles.title}
-                  accessibilityRole="header"
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                >
-                  Study AI Tutor
-                </Text>
-                <Text
-                  style={styles.subtitle}
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                >
-                  {contextTitle
-                    ? `Session: ${contextTitle}`
-                    : 'Multi-turn thread · Remembers context'}
-                </Text>
+            {/* Obsidian Studio Sheet Header */}
+            <View style={styles.headerShell}>
+              <View style={styles.handleRow}>
+                <View style={styles.handle} />
               </View>
-              <View style={styles.headerActions}>
-                <PressableScale
-                  accessibilityLabel="Start new topic thread"
-                  disabled={!canNewTopic}
-                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                  onPress={onNewTopic}
-                  style={[
-                    styles.newTopicPill,
-                    !canNewTopic && styles.headerActionDisabled,
-                  ]}
-                >
-                  <Text style={styles.newTopicText}>New Topic</Text>
-                </PressableScale>
-                <PressableScale
-                  accessibilityLabel="Close tutor"
-                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                  onPress={onClose}
-                  style={styles.closePill}
-                >
-                  <Text style={styles.closeText}>Done</Text>
-                </PressableScale>
+
+              <View style={styles.header}>
+                <View style={styles.headerMeta}>
+                  <View style={styles.titleRow}>
+                    <View style={styles.aiLiveDot} />
+                    <Text
+                      style={styles.title}
+                      accessibilityRole="header"
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
+                    >
+                      Study AI Tutor
+                    </Text>
+                  </View>
+                  <Text
+                    style={styles.subtitle}
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                  >
+                    {contextTitle
+                      ? `Context · ${contextTitle}`
+                      : 'Multi-turn thread · Remembers context'}
+                  </Text>
+                </View>
+
+                <View style={styles.headerActions}>
+                  <PressableScale
+                    accessibilityLabel="Start new topic thread"
+                    disabled={!canNewTopic}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    onPress={onNewTopic}
+                    style={[
+                      styles.newTopicPill,
+                      !canNewTopic && styles.headerActionDisabled,
+                    ]}
+                  >
+                    <Text style={styles.newTopicText}>New</Text>
+                  </PressableScale>
+                  <PressableScale
+                    accessibilityLabel="Close tutor"
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    onPress={onClose}
+                    style={styles.closePill}
+                  >
+                    <Text style={styles.closeText}>Done</Text>
+                  </PressableScale>
+                </View>
               </View>
             </View>
 
             {isOffline ? (
               <View style={styles.offlineBanner}>
                 <Text style={styles.offlineBannerText}>
-                  Offline · Cached messages remain readable. Reconnect to send new questions.
+                  Offline · Cached messages remain readable. Reconnect to ask
+                  new questions.
                 </Text>
               </View>
             ) : null}
@@ -345,18 +374,43 @@ export function StudyTutorModal({
                 </View>
               ) : messages.length === 0 ? (
                 <View style={styles.emptyCard}>
+                  <View style={styles.emptyBadge}>
+                    <View style={styles.aiLiveDot} />
+                    <Text style={styles.emptyBadgeText}>
+                      {sourceFileName ? 'DOCUMENT GROUNDED' : 'FOCUS TUTOR'}
+                    </Text>
+                  </View>
                   <Text style={styles.emptyTitle}>
                     {sourceFileName
                       ? 'Ask doubts from your document'
                       : contextTitle
                         ? 'Ask doubts from your study session'
-                        : 'Ask anything in your notes'}
+                        : 'Clear doubts without leaving focus'}
                   </Text>
                   <Text style={styles.emptyBody}>
                     {sourceFileName
-                      ? `Currently grounded in ${sourceFileName}. Ask for explanations, worked examples, or clarification of specific sections.`
-                      : 'Ask follow-ups like "fundamentals", "give an example", or "explain step 2"—or tap New Topic above when switching subjects.'}
+                      ? `Grounded in ${sourceFileName}. Ask for explanations, worked examples, or section breakdowns.`
+                      : 'Ask follow-ups like "fundamentals", "worked example", or "explain step 2"—tap New above when switching subjects.'}
                   </Text>
+
+                  {!isOffline && !isBusy ? (
+                    <View style={styles.quickPromptsWrap}>
+                      {QUICK_PROMPTS.map((suggestion) => (
+                        <PressableScale
+                          key={suggestion}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Use prompt: ${suggestion}`}
+                          onPress={() => onChangePrompt(suggestion)}
+                          scaleTo={0.97}
+                          style={styles.quickPromptChip}
+                        >
+                          <Text style={styles.quickPromptText}>
+                            {suggestion}
+                          </Text>
+                        </PressableScale>
+                      ))}
+                    </View>
+                  ) : null}
                 </View>
               ) : (
                 messages.map((msg) => {
@@ -369,14 +423,17 @@ export function StudyTutorModal({
                         isUser ? styles.userBubble : styles.assistantBubble,
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.roleLabel,
-                          isUser && styles.userRoleLabel,
-                        ]}
-                      >
-                        {isUser ? 'You' : 'StudySync AI'}
-                      </Text>
+                      <View style={styles.roleRow}>
+                        {!isUser ? <View style={styles.assistantDot} /> : null}
+                        <Text
+                          style={[
+                            styles.roleLabel,
+                            isUser && styles.userRoleLabel,
+                          ]}
+                        >
+                          {isUser ? 'You' : 'StudySync AI'}
+                        </Text>
+                      </View>
                       <FormattedMessageBody
                         content={msg.content}
                         isUser={isUser}
@@ -389,7 +446,10 @@ export function StudyTutorModal({
 
               {sending ? (
                 <View style={[styles.bubble, styles.assistantBubble]}>
-                  <Text style={styles.roleLabel}>StudySync AI</Text>
+                  <View style={styles.roleRow}>
+                    <View style={styles.assistantDot} />
+                    <Text style={styles.roleLabel}>StudySync AI</Text>
+                  </View>
                   <TypingDots color={colors.primaryText} />
                 </View>
               ) : null}
@@ -440,7 +500,7 @@ export function StudyTutorModal({
                           ? 'Reading...'
                           : sourceFileName
                             ? 'Switch Doc'
-                            : 'Attach Document'}
+                            : 'Attach File'}
                       </Text>
                     </PressableScale>
                   ) : null}
@@ -505,6 +565,7 @@ export function StudyTutorModal({
                   editable={!isOffline && !isBusy}
                   value={prompt}
                   onChangeText={onChangePrompt}
+                  selectionColor={colors.primaryText}
                   placeholder={
                     isOffline
                       ? 'Offline · Reconnect to ask tutor'
@@ -549,45 +610,59 @@ const createStyles = (colors: ThemeColors) =>
       flex: 1,
     },
     sheetContainer: {
-      maxHeight: '88%',
-      minHeight: '56%',
+      maxHeight: '90%',
+      minHeight: '58%',
       justifyContent: 'flex-end',
     },
     sheet: {
       flex: 1,
       backgroundColor: colors.background,
-      borderTopLeftRadius: 22,
-      borderTopRightRadius: 22,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
       borderTopWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.timerCardBorder,
       overflow: 'hidden',
+    },
+    headerShell: {
+      backgroundColor: colors.timerCard,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.timerCardBorder,
     },
     handleRow: {
       alignItems: 'center',
       paddingTop: spacing.sm,
-      paddingBottom: spacing.xs,
+      paddingBottom: 2,
     },
     handle: {
-      width: 36,
+      width: 40,
       height: 4,
       borderRadius: 2,
-      backgroundColor: colors.border,
+      backgroundColor: colors.timerCardBorder,
     },
     header: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingHorizontal: spacing.xl,
-      paddingVertical: spacing.md,
-      borderBottomWidth: 1,
-      borderBottomColor: colors.border,
-      backgroundColor: colors.surface,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.xs,
+      paddingBottom: spacing.md,
       gap: spacing.sm,
     },
     headerMeta: {
       flex: 1,
       minWidth: 0,
       gap: 2,
+    },
+    titleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    aiLiveDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+      backgroundColor: colors.timerCardAccent,
     },
     headerActions: {
       flexDirection: 'row',
@@ -596,12 +671,46 @@ const createStyles = (colors: ThemeColors) =>
     },
     title: {
       ...typography.heading,
-      color: colors.text,
+      fontSize: 16,
+      color: colors.timerCardText,
     },
     subtitle: {
       ...typography.caption,
-      color: colors.textSecondary,
+      color: colors.timerCardLabel,
       fontWeight: '400',
+    },
+    newTopicPill: {
+      minHeight: 36,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+      backgroundColor: colors.videoTileSageBg,
+      borderWidth: 1,
+      borderColor: colors.videoTileSageBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    newTopicText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
+    },
+    headerActionDisabled: {
+      opacity: 0.42,
+    },
+    closePill: {
+      minHeight: 36,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+      backgroundColor: colors.videoTileStatusBg,
+      borderWidth: 1,
+      borderColor: colors.videoTileStatusBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    closeText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.timerCardText,
     },
     docGlyph: {
       width: 11,
@@ -650,45 +759,12 @@ const createStyles = (colors: ThemeColors) =>
       borderRadius: 1,
       backgroundColor: colors.primaryText,
     },
-    newTopicPill: {
-      minHeight: 44,
-      paddingHorizontal: spacing.md,
-      borderRadius: radii.pill,
-      backgroundColor: colors.primarySoft,
-      borderWidth: 1,
-      borderColor: colors.primaryBorder,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    newTopicText: {
-      ...typography.caption,
-      fontWeight: '600',
-      color: colors.primaryText,
-    },
-    headerActionDisabled: {
-      opacity: 0.45,
-    },
-    closePill: {
-      minHeight: 44,
-      paddingHorizontal: spacing.md,
-      borderRadius: radii.pill,
-      backgroundColor: colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: colors.border,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    closeText: {
-      ...typography.caption,
-      fontWeight: '600',
-      color: colors.text,
-    },
     errorWrap: {
-      paddingHorizontal: spacing.xl,
+      paddingHorizontal: spacing.lg,
       paddingTop: spacing.sm,
     },
     offlineBanner: {
-      marginHorizontal: spacing.xl,
+      marginHorizontal: spacing.lg,
       marginTop: spacing.sm,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
@@ -706,7 +782,7 @@ const createStyles = (colors: ThemeColors) =>
       gap: spacing.md,
     },
     messagesContent: {
-      padding: spacing.xl,
+      padding: spacing.lg,
       gap: spacing.md,
       flexGrow: 1,
     },
@@ -716,16 +792,51 @@ const createStyles = (colors: ThemeColors) =>
       borderWidth: 1,
       borderColor: colors.border,
       padding: spacing.lg,
-      gap: spacing.xs,
+      gap: spacing.sm,
+    },
+    emptyBadge: {
+      alignSelf: 'flex-start',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: colors.primarySoft,
+      borderWidth: 1,
+      borderColor: colors.primaryBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 3,
+    },
+    emptyBadgeText: {
+      fontSize: 10,
+      fontWeight: '700',
+      letterSpacing: 0.7,
+      color: colors.primaryText,
     },
     emptyTitle: {
       ...typography.subheading,
+      fontSize: 16,
       color: colors.text,
     },
     emptyBody: {
       ...typography.body,
-      fontSize: 14,
       color: colors.textSecondary,
+    },
+    quickPromptsWrap: {
+      gap: spacing.xs,
+      marginTop: spacing.xs,
+    },
+    quickPromptChip: {
+      backgroundColor: colors.background,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+    },
+    quickPromptText: {
+      ...typography.caption,
+      fontWeight: '600',
+      color: colors.primaryText,
     },
     bubble: {
       borderRadius: radii.lg,
@@ -746,16 +857,27 @@ const createStyles = (colors: ThemeColors) =>
       alignSelf: 'flex-start',
       maxWidth: '94%',
     },
+    roleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      marginBottom: spacing.xs,
+    },
+    assistantDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: colors.primaryText,
+    },
     roleLabel: {
       fontSize: 11,
       fontWeight: '700',
       color: colors.primaryText,
-      marginBottom: spacing.xs,
       letterSpacing: 0.2,
     },
     userRoleLabel: {
       color: colors.onPrimary,
-      opacity: 0.85,
+      opacity: 0.88,
     },
     formattedStack: {
       gap: spacing.xs,
@@ -776,18 +898,18 @@ const createStyles = (colors: ThemeColors) =>
       fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
       fontSize: 13,
       backgroundColor: colors.surfaceMuted,
-      color: colors.text,
+      color: colors.primaryText,
     },
     inlineCodeUser: {
       backgroundColor: colors.primaryPressed,
       color: colors.onPrimary,
     },
     codeBlock: {
-      backgroundColor: colors.surfaceMuted,
+      backgroundColor: colors.timerCard,
       borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: radii.sm,
-      padding: spacing.sm,
+      borderColor: colors.timerCardBorder,
+      borderRadius: radii.md,
+      padding: spacing.md,
       marginVertical: spacing.xs,
     },
     codeBlockUser: {
@@ -798,7 +920,10 @@ const createStyles = (colors: ThemeColors) =>
       fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
       fontSize: 12.5,
       lineHeight: 18,
-      color: colors.text,
+      color: colors.timerCardText,
+    },
+    codeTextUser: {
+      color: colors.onPrimary,
     },
     composerWrap: {
       borderTopWidth: 1,
@@ -814,13 +939,13 @@ const createStyles = (colors: ThemeColors) =>
       paddingTop: spacing.sm,
     },
     attachPill: {
-      minHeight: 44,
+      minHeight: 38,
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.xs,
       paddingHorizontal: spacing.md,
       borderRadius: radii.pill,
-      backgroundColor: colors.surfaceMuted,
+      backgroundColor: colors.background,
       borderWidth: 1,
       borderColor: colors.border,
     },
@@ -830,7 +955,7 @@ const createStyles = (colors: ThemeColors) =>
       color: colors.primaryText,
     },
     attachedChip: {
-      minHeight: 44,
+      minHeight: 38,
       maxWidth: '100%',
       flexShrink: 1,
       flexDirection: 'row',
@@ -850,8 +975,8 @@ const createStyles = (colors: ThemeColors) =>
       color: colors.primaryText,
     },
     chipClearBtn: {
-      minWidth: 44,
-      minHeight: 44,
+      minWidth: 36,
+      minHeight: 36,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -884,7 +1009,7 @@ const createStyles = (colors: ThemeColors) =>
     input: {
       flex: 1,
       minHeight: 48,
-      borderRadius: radii.md,
+      borderRadius: radii.lg,
       borderWidth: 1,
       borderColor: colors.border,
       backgroundColor: colors.background,

@@ -13,15 +13,10 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth, useMyProfile } from '@features/auth';
-<<<<<<< HEAD
-import { isUuid, redactErrorForUser } from '@shared/security';
-=======
 import { useIsOffline } from '@shared/api';
-import { redactErrorForUser } from '@shared/security';
->>>>>>> 66acf41 (4th commit)
+import { isUuid, redactErrorForUser } from '@shared/security';
 import {
   Button,
-  hairline,
   PressableScale,
   radii,
   Screen,
@@ -45,6 +40,17 @@ import {
 import type { GroupStudyStackParamList } from '../../../navigation/types';
 
 type Props = NativeStackScreenProps<GroupStudyStackParamList, 'GroupStudyRoom'>;
+
+function formatElapsedStopwatch(totalSeconds: number): string {
+  const safe = Math.max(0, totalSeconds);
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return hrs > 0
+    ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}`
+    : `${pad(mins)}:${pad(secs)}`;
+}
 
 function DockGlyph({
   kind,
@@ -227,13 +233,9 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const styles = useThemeStyles(createStyles);
-<<<<<<< HEAD
+  const isOffline = useIsOffline();
   const rawRoomId = route.params?.roomId ?? '';
   const roomId = isUuid(rawRoomId) ? rawRoomId.trim() : '';
-=======
-  const isOffline = useIsOffline();
-  const roomId = route.params?.roomId ?? '';
->>>>>>> 66acf41 (4th commit)
   const { userId } = useAuth();
   const { data: myProfile } = useMyProfile(userId);
   const myDisplayName = myProfile?.display_name ?? 'Learner';
@@ -272,6 +274,18 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
   const [chatOpen, setChatOpen] = useState(false);
   const [seenChatCount, setSeenChatCount] = useState(0);
   const [gridHeight, setGridHeight] = useState(0);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  // YPT-style live study stopwatch while connected to the study table
+  useEffect(() => {
+    if (connectionState !== 'connected') {
+      return;
+    }
+    const timer = setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [connectionState]);
 
   useEffect(() => {
     setIsChatOverlayOpen(chatOpen);
@@ -370,8 +384,7 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
 
   const count = participants.length;
   const numColumns = count <= 2 ? 1 : 2;
-  const rowCount =
-    count <= 1 ? 1 : count === 2 ? 2 : Math.ceil(count / 2);
+  const rowCount = count <= 1 ? 1 : count === 2 ? 2 : Math.ceil(count / 2);
   const gridGap = spacing.sm;
   const computedTileHeight =
     gridHeight > 0
@@ -466,7 +479,8 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
 
   return (
     <Screen scrollable={false} style={styles.screen}>
-      <View style={styles.header}>
+      {/* Sleek YPT-Style Study Room Header Bar */}
+      <View style={styles.headerCard}>
         <View style={styles.headerMeta}>
           <Text
             style={styles.title}
@@ -476,21 +490,28 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
           >
             {roomDetails?.title ?? 'Study Lounge'}
           </Text>
-          <Text style={styles.subtitle}>
-            {roomDetails?.study_niche ?? 'Study'} ·{' '}
-            <Text style={tabularNums}>
-              {effectiveMemberCount}/{roomDetails?.max_participants ?? 6}
-            </Text>{' '}
-            members
-          </Text>
+          <View style={styles.subtitleRow}>
+            <Text style={styles.subtitle} numberOfLines={1}>
+              {roomDetails?.study_niche ?? 'Study'} ·{' '}
+              <Text style={tabularNums}>
+                {effectiveMemberCount}/{roomDetails?.max_participants ?? 6}
+              </Text>{' '}
+              desks
+            </Text>
+            {audioOnlyMode ? (
+              <View style={styles.modeTag}>
+                <Text style={styles.modeTagText}>Audio</Text>
+              </View>
+            ) : null}
+          </View>
         </View>
 
         <View
           style={[
-            styles.liveStatusPill,
+            styles.stopwatchPill,
             connectionState === 'connected'
-              ? styles.liveStatusActive
-              : styles.liveStatusMuted,
+              ? styles.stopwatchPillLive
+              : styles.stopwatchPillMuted,
           ]}
         >
           <View
@@ -499,17 +520,15 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
               {
                 backgroundColor:
                   connectionState === 'connected'
-                    ? colors.successText
-                    : colors.textMuted,
+                    ? colors.timerCardAccent
+                    : colors.timerCardLabel,
               },
             ]}
           />
-          <Text style={styles.liveLabel}>
-            {audioOnlyMode
-              ? 'Audio Only'
-              : connectionState === 'connected'
-                ? 'Live'
-                : 'Syncing'}
+          <Text style={[styles.stopwatchText, tabularNums]}>
+            {connectionState === 'connected'
+              ? formatElapsedStopwatch(elapsedSeconds)
+              : 'Syncing'}
           </Text>
         </View>
       </View>
@@ -520,8 +539,7 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
         <View style={styles.dataErrorRow}>
           <StatusBanner
             message={
-              roomDataError ??
-              'Unable to refresh room details or vote status.'
+              roomDataError ?? 'Unable to refresh room details or vote status.'
             }
             tone="error"
           />
@@ -542,12 +560,13 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
         <View style={styles.soloOpenBanner} accessibilityRole="text">
           <View style={styles.soloOpenDot} accessibilityElementsHidden />
           <Text style={styles.soloOpenText}>
-            Your table is open — other {roomDetails?.study_niche ?? 'study'}{' '}
-            peers can now see and join this room.
+            Your table is live — {roomDetails?.study_niche ?? 'study'} peers can
+            now join your desks.
           </Text>
         </View>
       ) : null}
 
+      {/* Live Study Desk Grid */}
       <View
         style={styles.gridStage}
         onLayout={(event) => setGridHeight(event.nativeEvent.layout.height)}
@@ -572,16 +591,8 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
         {connectionState === 'connecting' ? (
           <View style={styles.skeletonStage}>
             <View style={styles.skeletonRow}>
-              <SkeletonBox
-                width="48%"
-                height={180}
-                borderRadius={radii.lg}
-              />
-              <SkeletonBox
-                width="48%"
-                height={180}
-                borderRadius={radii.lg}
-              />
+              <SkeletonBox width="48%" height={180} borderRadius={radii.lg} />
+              <SkeletonBox width="48%" height={180} borderRadius={radii.lg} />
             </View>
             <Text style={styles.connectingText}>
               Joining secure study lounge...
@@ -623,7 +634,7 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
         )}
       </View>
 
-      {/* Floating bottom studio control dock */}
+      {/* Floating Obsidian Studio Control Dock */}
       <View
         style={[
           styles.dock,
@@ -633,7 +644,9 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
       >
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel={micEnabled ? 'Mute microphone' : 'Unmute microphone'}
+          accessibilityLabel={
+            micEnabled ? 'Mute microphone' : 'Unmute microphone'
+          }
           disabled={controlsDisabled}
           onPress={() => void toggleMic()}
           scaleTo={0.94}
@@ -646,13 +659,10 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
           <DockGlyph
             kind="mic"
             muted={!micEnabled}
-            color={micEnabled ? colors.text : colors.dangerText}
+            color={micEnabled ? colors.timerCardText : colors.videoTileAlertText}
           />
           <Text
-            style={[
-              styles.dockLabel,
-              !micEnabled && styles.dockLabelDanger,
-            ]}
+            style={[styles.dockLabel, !micEnabled && styles.dockLabelDanger]}
             numberOfLines={1}
             ellipsizeMode="tail"
           >
@@ -662,7 +672,9 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
 
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel={cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
+          accessibilityLabel={
+            cameraEnabled ? 'Turn camera off' : 'Turn camera on'
+          }
           disabled={audioOnlyMode || controlsDisabled}
           onPress={() => void toggleCamera()}
           scaleTo={0.94}
@@ -676,7 +688,9 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
             kind="camera"
             muted={!cameraEnabled || audioOnlyMode}
             color={
-              cameraEnabled && !audioOnlyMode ? colors.primaryText : colors.text
+              cameraEnabled && !audioOnlyMode
+                ? colors.timerCardAccent
+                : colors.timerCardText
             }
           />
           <Text
@@ -694,7 +708,9 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel={
-            audioOnlyMode ? 'Disable audio-only mode' : 'Enable audio-only mode'
+            audioOnlyMode
+              ? 'Disable audio-only mode'
+              : 'Enable audio-only mode'
           }
           accessibilityState={{ selected: audioOnlyMode }}
           onPress={() => void toggleAudioOnlyMode()}
@@ -703,7 +719,9 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
         >
           <DockGlyph
             kind="audioOnly"
-            color={audioOnlyMode ? colors.primaryText : colors.text}
+            color={
+              audioOnlyMode ? colors.timerCardAccent : colors.timerCardText
+            }
           />
           <Text
             style={[styles.dockLabel, audioOnlyMode && styles.dockLabelActive]}
@@ -717,9 +735,7 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel={
-            hasUnreadChat
-              ? 'Open room chat, unread messages'
-              : 'Open room chat'
+            hasUnreadChat ? 'Open room chat, unread messages' : 'Open room chat'
           }
           disabled={controlsDisabled}
           onPress={() => setChatOpen(true)}
@@ -727,7 +743,7 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
           style={[styles.dockItem, controlsDisabled && styles.dockDisabled]}
         >
           <View style={styles.chatIconWrap}>
-            <DockGlyph kind="chat" color={colors.text} />
+            <DockGlyph kind="chat" color={colors.timerCardText} />
             {hasUnreadChat ? <View style={styles.unreadDot} /> : null}
           </View>
           <Text style={styles.dockLabel} numberOfLines={1}>
@@ -744,9 +760,9 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
           style={[styles.dockItem, styles.dockLeavePill]}
         >
           {isLeaving ? (
-            <ActivityIndicator size="small" color={colors.dangerText} />
+            <ActivityIndicator size="small" color={colors.videoTileAlertText} />
           ) : (
-            <DockGlyph kind="leave" color={colors.dangerText} />
+            <DockGlyph kind="leave" color={colors.videoTileAlertText} />
           )}
           <Text style={styles.dockLeaveLabel} numberOfLines={1}>
             Leave
@@ -769,15 +785,21 @@ export function GroupStudyRoomScreen({ route, navigation }: Props) {
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     screen: {
-      paddingHorizontal: spacing.lg,
-      paddingTop: spacing.md,
+      paddingHorizontal: spacing.md,
+      paddingTop: spacing.sm,
       paddingBottom: 0,
     },
-    header: {
+    headerCard: {
+      backgroundColor: colors.timerCard,
+      borderWidth: 1,
+      borderColor: colors.timerCardBorder,
+      borderRadius: radii.lg,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      marginBottom: spacing.md,
+      marginBottom: spacing.sm,
       gap: spacing.sm,
     },
     headerMeta: {
@@ -786,15 +808,34 @@ const createStyles = (colors: ThemeColors) =>
     },
     title: {
       ...typography.heading,
-      fontSize: 19,
-      color: colors.text,
+      fontSize: 16,
+      lineHeight: 21,
+      color: colors.timerCardText,
+    },
+    subtitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
     },
     subtitle: {
       ...typography.caption,
-      color: colors.textSecondary,
+      color: colors.timerCardLabel,
       fontWeight: '400',
     },
-    liveStatusPill: {
+    modeTag: {
+      backgroundColor: colors.videoTileSageBg,
+      borderWidth: 1,
+      borderColor: colors.videoTileSageBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+    },
+    modeTagText: {
+      fontSize: 10,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
+    },
+    stopwatchPill: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
@@ -803,23 +844,24 @@ const createStyles = (colors: ThemeColors) =>
       paddingHorizontal: spacing.md,
       paddingVertical: 6,
     },
-    liveStatusActive: {
-      backgroundColor: colors.surface,
-      borderColor: colors.border,
+    stopwatchPillLive: {
+      backgroundColor: colors.videoTileSageBg,
+      borderColor: colors.videoTileSageBorder,
     },
-    liveStatusMuted: {
-      backgroundColor: colors.surfaceMuted,
-      borderColor: colors.border,
+    stopwatchPillMuted: {
+      backgroundColor: colors.videoTileStatusBg,
+      borderColor: colors.videoTileStatusBorder,
     },
     liveDot: {
       width: 7,
       height: 7,
       borderRadius: 3.5,
     },
-    liveLabel: {
-      fontSize: 11,
-      fontWeight: '600',
-      color: colors.text,
+    stopwatchText: {
+      fontSize: 12,
+      lineHeight: 16,
+      fontWeight: '700',
+      color: colors.timerCardText,
     },
     soloOpenBanner: {
       flexDirection: 'row',
@@ -839,7 +881,7 @@ const createStyles = (colors: ThemeColors) =>
       width: 7,
       height: 7,
       borderRadius: 3.5,
-      backgroundColor: colors.primary,
+      backgroundColor: colors.primaryText,
     },
     soloOpenText: {
       ...typography.caption,
@@ -905,7 +947,9 @@ const createStyles = (colors: ThemeColors) =>
       alignSelf: 'flex-start',
     },
     dock: {
-      ...hairline.card(colors),
+      backgroundColor: colors.timerCard,
+      borderWidth: 1,
+      borderColor: colors.timerCardBorder,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
@@ -917,17 +961,17 @@ const createStyles = (colors: ThemeColors) =>
     },
     dockShadowLight: {
       shadowColor: colors.shadow,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.08,
-      shadowRadius: 12,
-      elevation: 4,
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.14,
+      shadowRadius: 14,
+      elevation: 6,
     },
     dockShadowDark: {
       shadowColor: colors.shadow,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.42,
-      shadowRadius: 12,
-      elevation: 4,
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.48,
+      shadowRadius: 14,
+      elevation: 6,
     },
     dockItem: {
       flex: 1,
@@ -939,38 +983,38 @@ const createStyles = (colors: ThemeColors) =>
       paddingHorizontal: 4,
     },
     dockItemActive: {
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.videoTileSageBg,
       borderWidth: 1,
-      borderColor: colors.primaryBorder,
+      borderColor: colors.videoTileSageBorder,
     },
     dockItemMutedDanger: {
-      backgroundColor: colors.dangerSoft,
+      backgroundColor: colors.videoTileStatusBg,
       borderWidth: 1,
-      borderColor: colors.dangerBorder,
+      borderColor: colors.videoTileVoteBorder,
     },
     dockDisabled: {
-      opacity: 0.45,
+      opacity: 0.42,
     },
     dockLabel: {
       fontSize: 10,
       fontWeight: '600',
-      color: colors.textSecondary,
+      color: colors.timerCardLabel,
     },
     dockLabelActive: {
-      color: colors.primaryText,
+      color: colors.timerCardAccent,
     },
     dockLabelDanger: {
-      color: colors.dangerText,
+      color: colors.videoTileAlertText,
     },
     dockLeavePill: {
-      backgroundColor: colors.dangerSoft,
+      backgroundColor: colors.videoTileVoteBg,
       borderWidth: 1,
-      borderColor: colors.dangerBorderStrong,
+      borderColor: colors.videoTileVoteBorder,
     },
     dockLeaveLabel: {
       fontSize: 10,
       fontWeight: '700',
-      color: colors.dangerText,
+      color: colors.onDanger,
     },
     chatIconWrap: {
       position: 'relative',
@@ -984,6 +1028,6 @@ const createStyles = (colors: ThemeColors) =>
       borderRadius: 4,
       backgroundColor: colors.accent,
       borderWidth: 1,
-      borderColor: colors.surface,
+      borderColor: colors.timerCard,
     },
   });

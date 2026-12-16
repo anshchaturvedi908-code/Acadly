@@ -29,6 +29,7 @@ import {
   tabularNums,
   type ThemeColors,
   typography,
+  useTheme,
   useThemeStyles,
 } from '@shared/ui';
 
@@ -121,22 +122,22 @@ function ConcentricQueuePulse({ color }: { color: string }) {
 
 const pulseStyles = StyleSheet.create({
   container: {
-    width: 48,
-    height: 48,
+    width: 46,
+    height: 46,
     alignItems: 'center',
     justifyContent: 'center',
   },
   ring: {
     position: 'absolute',
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     borderWidth: 1.5,
   },
   core: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
+    width: 11,
+    height: 11,
+    borderRadius: 5.5,
   },
 });
 
@@ -150,9 +151,18 @@ const OpenRoomRow = React.memo(function OpenRoomRow({
   onJoin: (roomId: string) => void;
 }) {
   const styles = useThemeStyles(createStyles);
+  const maxSeats = Math.max(1, Math.min(8, room.max_participants));
   const isFull = room.memberCount >= room.max_participants;
+
   return (
-    <View style={styles.row}>
+    <View style={styles.roomRow}>
+      <View
+        style={[
+          styles.roomAccentBar,
+          isFull ? styles.roomAccentBarFull : styles.roomAccentBarOpen,
+        ]}
+      />
+
       <View style={styles.rowMeta}>
         <Text style={styles.rowTitle} numberOfLines={1} ellipsizeMode="tail">
           {room.title}
@@ -162,19 +172,45 @@ const OpenRoomRow = React.memo(function OpenRoomRow({
           numberOfLines={1}
           ellipsizeMode="tail"
         >
-          Hosted by {room.hostDisplayName} · {room.memberCount}/
-          {room.max_participants} studying
+          Host: {room.hostDisplayName} · {room.memberCount}/
+          {room.max_participants} desks
         </Text>
+
+        {/* YPT-style desk occupancy bar */}
+        <View style={styles.seatPipsRow} accessibilityElementsHidden>
+          {Array.from({ length: maxSeats }, (_, idx) => {
+            const occupied = idx < room.memberCount;
+            return (
+              <View
+                key={idx}
+                style={[
+                  styles.seatPip,
+                  occupied &&
+                    (isFull ? styles.seatPipFull : styles.seatPipActive),
+                ]}
+              />
+            );
+          })}
+        </View>
       </View>
+
       <PressableScale
         accessibilityRole="button"
         accessibilityLabel={`Join ${room.title}`}
         disabled={isFull || disabled}
         onPress={() => onJoin(room.id)}
         scaleTo={0.96}
-        style={[styles.joinPill, (isFull || disabled) && styles.disabled]}
+        style={[
+          styles.joinPill,
+          isFull && styles.joinPillFull,
+          (isFull || disabled) && styles.disabled,
+        ]}
       >
-        <Text style={styles.joinPillText}>{isFull ? 'Full' : 'Join'}</Text>
+        <Text
+          style={[styles.joinPillText, isFull && styles.joinPillTextFull]}
+        >
+          {isFull ? 'Full' : 'Join'}
+        </Text>
       </PressableScale>
     </View>
   );
@@ -192,7 +228,7 @@ const PeerRow = React.memo(function PeerRow({ peer }: { peer: PublicProfile }) {
     !avatarFailed && isHttpsUrl(peer.avatar_url) ? peer.avatar_url : null;
 
   return (
-    <View style={styles.row}>
+    <View style={styles.peerRow}>
       <View style={styles.peerIdentity}>
         {safeAvatar ? (
           <Image
@@ -220,6 +256,7 @@ const PeerRow = React.memo(function PeerRow({ peer }: { peer: PublicProfile }) {
 });
 
 export function GroupStudyScreen({ navigation }: Props) {
+  const { colors } = useTheme();
   const styles = useThemeStyles(createStyles);
   const { userId } = useAuth();
   const isOffline = useIsOffline();
@@ -272,6 +309,11 @@ export function GroupStudyScreen({ navigation }: Props) {
     [peersPages, userId],
   );
 
+  const activeStudyingCount = useMemo(
+    () => openRooms.reduce((sum, room) => sum + room.memberCount, 0),
+    [openRooms],
+  );
+
   const handleJoinRoom = useCallback(
     async (roomId: string) => {
       if (joinOpenRoom.isPending || isOffline) {
@@ -311,21 +353,121 @@ export function GroupStudyScreen({ navigation }: Props) {
   const listHeader = useMemo(
     () => (
       <View>
-        <View style={styles.headerBlock}>
-          <View style={styles.titleRow}>
-            <Text style={styles.title} accessibilityRole="header">
+        {/* Obsidian Live Study Lounge Hero Card */}
+        <View style={styles.heroCard}>
+          <View style={styles.heroTopRow}>
+            <View style={styles.heroTrackPill}>
+              <View style={styles.heroLiveDot} />
+              <Text
+                style={styles.heroTrackText}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {myNiche ?? 'Study Track'}
+              </Text>
+            </View>
+            <View style={styles.heroCapPill}>
+              <Text style={styles.heroCapText}>Max 6 / Table</Text>
+            </View>
+          </View>
+
+          <View style={styles.heroCopyBlock}>
+            <Text style={styles.heroTitle} accessibilityRole="header">
               Study Lounge
             </Text>
-            {myNiche ? (
-              <View style={styles.nicheHeaderPill}>
-                <Text style={styles.nicheHeaderText}>{myNiche}</Text>
-              </View>
-            ) : null}
+            <Text style={styles.heroSubtitle}>
+              Quiet accountability tables with live desks, audio-only mode, and
+              ephemeral study chat.
+            </Text>
           </View>
-          <Text style={styles.subtitle}>
-            Quiet focus tables (up to 6 peers) with audio, video, and ephemeral
-            study chat.
-          </Text>
+
+          {/* 3-Column Bento Telemetry */}
+          <View style={styles.heroBentoRow}>
+            <View style={styles.heroBentoItem}>
+              <Text style={styles.heroBentoLabel}>Open Tables</Text>
+              <Text style={[styles.heroBentoValue, tabularNums]}>
+                {openRooms.length}
+              </Text>
+            </View>
+            <View style={styles.heroBentoDivider} />
+            <View style={styles.heroBentoItem}>
+              <Text style={styles.heroBentoLabel}>Studying Now</Text>
+              <Text style={[styles.heroBentoAccent, tabularNums]}>
+                {activeStudyingCount}
+              </Text>
+            </View>
+            <View style={styles.heroBentoDivider} />
+            <View style={styles.heroBentoItem}>
+              <Text style={styles.heroBentoLabel}>Track Peers</Text>
+              <Text style={[styles.heroBentoValue, tabularNums]}>
+                {peers.length}
+              </Text>
+            </View>
+          </View>
+
+          {/* Integrated Matchmaking Stage */}
+          <View style={styles.heroActionStage}>
+            {matchmaking.status === 'waiting' ? (
+              <View style={styles.queueContainer}>
+                <View style={styles.queuePulseHeader}>
+                  <ConcentricQueuePulse color={colors.timerCardAccent} />
+                  <View style={styles.queueMeta}>
+                    <View style={styles.queueTopBadges}>
+                      <Text style={styles.queueLiveLabel}>MATCHING LIVE</Text>
+                    </View>
+                    <Text style={[styles.queueCounter, tabularNums]}>
+                      Preparing your {myNiche ?? 'study'} table
+                    </Text>
+                  </View>
+                </View>
+
+                <Text style={styles.queueHint}>
+                  Joining an active open room or opening a fresh table for peers
+                  to join.
+                </Text>
+
+                <Button
+                  label="Cancel Matchmaking"
+                  variant="secondary"
+                  loading={matchmaking.isCancelling}
+                  disabled={isOffline}
+                  onPress={matchmaking.cancelMatchmaking}
+                />
+              </View>
+            ) : matchmaking.status === 'matched' ? (
+              <View style={styles.matchedContainer}>
+                <ConcentricQueuePulse color={colors.successText} />
+                <Text style={styles.matchedTitle}>Study Table Ready</Text>
+                <Text style={styles.matchedSubtitle}>
+                  Connecting you to your {myNiche ?? 'study'} room...
+                </Text>
+                {matchmaking.matchedRoomId ? (
+                  <Button
+                    label="Enter Study Room"
+                    onPress={() =>
+                      navigation.navigate('GroupStudyRoom', {
+                        roomId: matchmaking.matchedRoomId!,
+                      })
+                    }
+                    style={styles.fullWidthBtn}
+                  />
+                ) : null}
+              </View>
+            ) : (
+              <Button
+                label={
+                  isOffline
+                    ? 'Offline · Reconnect to Match'
+                    : matchmaking.isStarting
+                      ? 'Opening Study Table...'
+                      : `Join or Open ${myNiche ?? 'Study'} Table`
+                }
+                loading={matchmaking.isStarting}
+                disabled={!myNiche || isOffline}
+                onPress={matchmaking.startMatchmaking}
+              />
+            )}
+          </View>
         </View>
 
         {actionError || matchmaking.error ? (
@@ -336,10 +478,7 @@ export function GroupStudyScreen({ navigation }: Props) {
         ) : null}
 
         {matchmaking.latestOpenRoomAlert ? (
-          <View
-            accessibilityRole="alert"
-            style={styles.openRoomAlertCard}
-          >
+          <View accessibilityRole="alert" style={styles.openRoomAlertCard}>
             <View style={styles.openRoomAlertTop}>
               <View style={styles.openRoomAlertCopy}>
                 <View style={styles.openRoomAlertBadgeRow}>
@@ -386,101 +525,26 @@ export function GroupStudyScreen({ navigation }: Props) {
           </View>
         ) : null}
 
-        {/* Matchmaking Card */}
-        <View style={styles.card}>
-          {matchmaking.status === 'waiting' ? (
-            <View style={styles.queueContainer}>
-              <View style={styles.queuePulseHeader}>
-                <ConcentricQueuePulse color={styles.pulseTint.color} />
-                <View style={styles.queueMeta}>
-                  <View style={styles.queueTopBadges}>
-                    <View style={styles.queueNicheBadge}>
-                      <Text style={styles.queueNicheText}>
-                        {myNiche ?? 'Study'} Track
-                      </Text>
-                    </View>
-                    <Text style={styles.queueLiveLabel}>Opening</Text>
-                  </View>
-                  <Text style={[styles.queueCounter, tabularNums]}>
-                    Preparing your {myNiche ?? 'study'} table
-                  </Text>
-                </View>
-              </View>
-
-              <Text style={styles.queueHint}>
-                Connecting you into an active open room or starting a fresh
-                table right now.
-              </Text>
-
-              <Button
-                label="Cancel"
-                variant="ghost"
-                loading={matchmaking.isCancelling}
-                disabled={isOffline}
-                onPress={matchmaking.cancelMatchmaking}
-              />
-            </View>
-          ) : matchmaking.status === 'matched' ? (
-            <View style={styles.matchedContainer}>
-              <ConcentricQueuePulse color={styles.matchedTint.color} />
-              <Text style={styles.matchedTitle}>Room Ready</Text>
-              <Text style={styles.matchedSubtitle}>
-                Joining your {myNiche ?? 'study'} table now...
-              </Text>
-              {matchmaking.matchedRoomId ? (
-                <Button
-                  label="Enter Study Room"
-                  onPress={() =>
-                    navigation.navigate('GroupStudyRoom', {
-                      roomId: matchmaking.matchedRoomId!,
-                    })
-                  }
-                />
-              ) : null}
-            </View>
-          ) : (
-            <View style={styles.idleQueueContainer}>
-              <View style={styles.cardHeaderLine}>
-                <Text style={styles.cardTitle}>Niche Matchmaking</Text>
-                <Text style={styles.capBadge}>Up to 6 Peers</Text>
-              </View>
-              <Text style={styles.cardDescription}>
-                Join an active open table in {myNiche ?? 'your track'} right
-                away, or open a new room that other peers can join live.
-              </Text>
-              <Button
-                label={
-                  isOffline
-                    ? 'Offline · Reconnect to Match'
-                    : matchmaking.isStarting
-                      ? 'Opening Room...'
-                      : `Find ${myNiche ?? 'Study'} Group`
-                }
-                loading={matchmaking.isStarting}
-                disabled={!myNiche || isOffline}
-                onPress={matchmaking.startMatchmaking}
-              />
-            </View>
-          )}
+        {/* Open Tables Section */}
+        <View style={styles.sectionHeaderRow}>
+          <Text style={styles.sectionEyebrow}>LIVE STUDY TABLES</Text>
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="Refresh open tables"
+            disabled={isOffline}
+            onPress={() => void refetchRooms()}
+            scaleTo={0.95}
+            style={[styles.refreshChip, isOffline && styles.disabled]}
+          >
+            <Text style={styles.refreshChipText}>Refresh</Text>
+          </PressableScale>
         </View>
 
-        {/* Open Rooms Card */}
         <View style={styles.card}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.cardTitle}>Open Tables</Text>
-            <Button
-              label="Refresh"
-              variant="ghost"
-              disabled={isOffline}
-              onPress={() => void refetchRooms()}
-              style={styles.refreshBtn}
-            />
-          </View>
-
           {isRoomsLoading ? (
             <View style={styles.skeletonStack}>
-              <SkeletonBox width="100%" height={48} borderRadius={radii.md} />
-              <SkeletonBox width="88%" height={48} borderRadius={radii.md} />
+              <SkeletonBox width="100%" height={56} borderRadius={radii.md} />
+              <SkeletonBox width="90%" height={56} borderRadius={radii.md} />
             </View>
           ) : isRoomsError ? (
             <View style={styles.errorState}>
@@ -494,38 +558,46 @@ export function GroupStudyScreen({ navigation }: Props) {
           ) : openRooms.length === 0 ? (
             <View style={styles.emptyBox}>
               <View style={styles.emptyDot} />
-              <Text style={styles.emptyTitle}>No open {myNiche ?? ''} tables</Text>
+              <Text style={styles.emptyTitle}>
+                No open {myNiche ?? ''} tables yet
+              </Text>
               <Text style={styles.emptySubtitle}>
-                Join the matchmaking queue above to open a new study room.
+                Tap the button above to start a table — peers in your track will
+                be notified live.
               </Text>
             </View>
           ) : (
-            openRooms.map((room) => (
-              <OpenRoomRow
-                key={room.id}
-                room={room}
-                disabled={joinOpenRoom.isPending || isOffline}
-                onJoin={(id) => void handleJoinRoom(id)}
-              />
+            openRooms.map((room, index) => (
+              <View key={room.id}>
+                {index > 0 ? <View style={styles.rowDivider} /> : null}
+                <OpenRoomRow
+                  room={room}
+                  disabled={joinOpenRoom.isPending || isOffline}
+                  onJoin={(id) => void handleJoinRoom(id)}
+                />
+              </View>
             ))
           )}
         </View>
 
-        {/* Peers List Header */}
+        {/* Peers Section Header */}
+        <View style={styles.sectionHeaderRow}>
+          <Text style={styles.sectionEyebrow}>
+            PEERS IN {myNiche ? myNiche.toUpperCase() : 'TRACK'}
+          </Text>
+          {!isPeersLoading && !isPeersError ? (
+            <Text style={[styles.peerCountLabel, tabularNums]}>
+              {peers.length} members
+            </Text>
+          ) : null}
+        </View>
+
         <View
           style={[
             styles.card,
             peers.length > 0 ? styles.peerListCardHeader : undefined,
           ]}
         >
-          <View style={styles.sectionHeader}>
-            <Text style={styles.cardTitle}>Peers in {myNiche ?? 'Track'}</Text>
-            {!isPeersLoading && !isPeersError ? (
-              <Text style={[styles.peerCountLabel, tabularNums]}>
-                {peers.length}
-              </Text>
-            ) : null}
-          </View>
           {isPeersLoading ? (
             <View style={styles.skeletonStack}>
               <SkeletonBox width="100%" height={44} borderRadius={radii.md} />
@@ -543,7 +615,7 @@ export function GroupStudyScreen({ navigation }: Props) {
           ) : peers.length === 0 ? (
             <View style={styles.emptyBox}>
               <View style={styles.emptyDot} />
-              <Text style={styles.emptyTitle}>Quiet studio right now</Text>
+              <Text style={styles.emptyTitle}>Quiet lounge right now</Text>
               <Text style={styles.emptySubtitle}>
                 Other learners in this niche will appear here as they join.
               </Text>
@@ -554,6 +626,9 @@ export function GroupStudyScreen({ navigation }: Props) {
     ),
     [
       actionError,
+      activeStudyingCount,
+      colors.successText,
+      colors.timerCardAccent,
       dismissOpenRoomAlert,
       handleJoinRoom,
       isOffline,
@@ -622,44 +697,162 @@ export function GroupStudyScreen({ navigation }: Props) {
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    pulseTint: {
-      color: colors.primaryText,
+    heroCard: {
+      backgroundColor: colors.timerCard,
+      borderWidth: 1,
+      borderColor: colors.timerCardBorder,
+      borderRadius: 22,
+      padding: spacing.lg,
+      marginBottom: spacing.lg,
+      gap: spacing.md,
     },
-    matchedTint: {
-      color: colors.successText,
-    },
-    headerBlock: {
-      marginBottom: spacing.xl,
-      gap: spacing.xs,
-    },
-    titleRow: {
+    heroTopRow: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: spacing.sm,
     },
-    title: {
-      ...typography.title,
-      fontSize: 26,
-      color: colors.text,
-    },
-    nicheHeaderPill: {
-      backgroundColor: colors.primarySoft,
+    heroTrackPill: {
+      flexShrink: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      backgroundColor: colors.videoTileStatusBg,
       borderWidth: 1,
-      borderColor: colors.primaryBorder,
+      borderColor: colors.videoTileStatusBorder,
       borderRadius: radii.pill,
       paddingHorizontal: spacing.md,
+      paddingVertical: 6,
+    },
+    heroLiveDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+      backgroundColor: colors.timerCardAccent,
+    },
+    heroTrackText: {
+      fontSize: 12,
+      lineHeight: 16,
+      fontWeight: '600',
+      color: colors.timerCardText,
+    },
+    heroCapPill: {
+      backgroundColor: colors.videoTileSageBg,
+      borderWidth: 1,
+      borderColor: colors.videoTileSageBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 5,
+    },
+    heroCapText: {
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
+    },
+    heroCopyBlock: {
+      gap: 4,
+    },
+    heroTitle: {
+      ...typography.title,
+      fontSize: 24,
+      color: colors.timerCardText,
+    },
+    heroSubtitle: {
+      fontSize: 13,
+      lineHeight: 19,
+      color: colors.timerCardLabel,
+    },
+    heroBentoRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderTopWidth: 1,
+      borderBottomWidth: 1,
+      borderColor: colors.timerCardBorder,
+      paddingVertical: spacing.md,
+    },
+    heroBentoItem: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 2,
+    },
+    heroBentoDivider: {
+      width: 1,
+      height: 26,
+      backgroundColor: colors.timerCardBorder,
+    },
+    heroBentoLabel: {
+      fontSize: 11,
+      lineHeight: 14,
+      fontWeight: '500',
+      color: colors.timerCardLabel,
+    },
+    heroBentoValue: {
+      fontSize: 17,
+      lineHeight: 22,
+      fontWeight: '700',
+      color: colors.timerCardText,
+    },
+    heroBentoAccent: {
+      fontSize: 17,
+      lineHeight: 22,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
+    },
+    heroActionStage: {
+      gap: spacing.sm,
+    },
+    queueContainer: {
+      gap: spacing.md,
+    },
+    queuePulseHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+    },
+    queueMeta: {
+      flex: 1,
+      gap: 3,
+    },
+    queueTopBadges: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    queueLiveLabel: {
+      fontSize: 11,
+      fontWeight: '700',
+      letterSpacing: 0.9,
+      color: colors.timerCardAccent,
+    },
+    queueCounter: {
+      fontSize: 16,
+      lineHeight: 21,
+      fontWeight: '700',
+      color: colors.timerCardText,
+    },
+    queueHint: {
+      fontSize: 12,
+      lineHeight: 18,
+      color: colors.timerCardLabel,
+    },
+    matchedContainer: {
+      alignItems: 'center',
+      gap: spacing.xs,
       paddingVertical: spacing.xs,
     },
-    nicheHeaderText: {
-      ...typography.caption,
-      fontWeight: '600',
-      color: colors.primaryText,
+    matchedTitle: {
+      fontSize: 17,
+      fontWeight: '700',
+      color: colors.timerCardText,
     },
-    subtitle: {
-      ...typography.body,
-      fontSize: 14,
-      color: colors.textSecondary,
+    matchedSubtitle: {
+      fontSize: 12,
+      color: colors.timerCardLabel,
+      marginBottom: spacing.xs,
+    },
+    fullWidthBtn: {
+      width: '100%',
     },
     openRoomAlertCard: {
       backgroundColor: colors.primarySoft,
@@ -691,14 +884,14 @@ const createStyles = (colors: ThemeColors) =>
       width: 7,
       height: 7,
       borderRadius: 3.5,
-      backgroundColor: colors.primary,
+      backgroundColor: colors.primaryText,
     },
     openRoomAlertEyebrow: {
       ...typography.caption,
       fontWeight: '700',
       color: colors.primaryText,
       textTransform: 'uppercase',
-      letterSpacing: 0.4,
+      letterSpacing: 0.5,
     },
     openRoomAlertTitle: {
       ...typography.subheading,
@@ -737,126 +930,54 @@ const createStyles = (colors: ThemeColors) =>
       transform: [{ rotate: '-45deg' }],
     },
     alertJoinBtn: {
-      minHeight: 48,
+      minHeight: 46,
     },
-    card: {
-      ...hairline.card(colors),
-      padding: spacing.lg,
-      marginBottom: spacing.lg,
-    },
-    cardHeaderLine: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      marginBottom: spacing.xs,
-    },
-    capBadge: {
-      ...typography.caption,
-      color: colors.textSecondary,
-      backgroundColor: colors.surfaceMuted,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: 2,
-      borderRadius: radii.pill,
-      overflow: 'hidden',
-    },
-    sectionHeader: {
+    sectionHeaderRow: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
       marginBottom: spacing.sm,
+      paddingHorizontal: spacing.xs,
     },
-    refreshBtn: {
-      minHeight: 44,
-      paddingVertical: 4,
-      paddingHorizontal: spacing.sm,
-    },
-    cardTitle: {
-      ...typography.heading,
-      fontSize: 17,
-      color: colors.text,
-    },
-    cardDescription: {
-      ...typography.body,
-      fontSize: 14,
-      color: colors.textSecondary,
-      marginBottom: spacing.md,
-    },
-    idleQueueContainer: {
-      gap: spacing.xs,
-    },
-    queueContainer: {
-      gap: spacing.md,
-    },
-    queuePulseHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-    },
-    queueMeta: {
-      flex: 1,
-      gap: spacing.xs,
-    },
-    queueTopBadges: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: spacing.sm,
-    },
-    queueNicheBadge: {
-      backgroundColor: colors.primarySoft,
-      borderWidth: 1,
-      borderColor: colors.primaryBorder,
-      borderRadius: radii.pill,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: 2,
-    },
-    queueNicheText: {
+    sectionEyebrow: {
       fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
+      letterSpacing: 0.9,
+      color: colors.textSecondary,
+    },
+    refreshChip: {
+      minHeight: 32,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    refreshChipText: {
+      fontSize: 12,
       fontWeight: '600',
       color: colors.primaryText,
     },
-    queueLiveLabel: {
-      ...typography.caption,
-      color: colors.primaryText,
-    },
-    queueCounter: {
-      ...typography.heading,
-      fontSize: 18,
-      color: colors.text,
-    },
-    queueHint: {
-      ...typography.caption,
-      color: colors.textSecondary,
-      lineHeight: 18,
-      fontWeight: '400',
-    },
-    matchedContainer: {
-      alignItems: 'center',
-      gap: spacing.sm,
+    card: {
+      ...hairline.card(colors),
+      paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
+      marginBottom: spacing.lg,
     },
-    matchedTitle: {
-      ...typography.heading,
-      color: colors.text,
-    },
-    matchedSubtitle: {
-      ...typography.caption,
-      color: colors.textSecondary,
-      fontWeight: '400',
-      marginBottom: spacing.xs,
+    rowDivider: {
+      ...hairline.divider(colors),
     },
     skeletonStack: {
       gap: spacing.sm,
-      paddingVertical: spacing.xs,
+      paddingVertical: spacing.sm,
     },
     emptyBox: {
       alignItems: 'center',
       paddingVertical: spacing.lg,
       paddingHorizontal: spacing.md,
-      borderRadius: radii.md,
-      backgroundColor: colors.background,
-      borderWidth: 1,
-      borderColor: colors.border,
       gap: spacing.xs,
     },
     emptyDot: {
@@ -878,25 +999,35 @@ const createStyles = (colors: ThemeColors) =>
       fontWeight: '400',
     },
     errorState: {
+      paddingVertical: spacing.sm,
       gap: spacing.sm,
     },
     errorText: {
       ...typography.caption,
       color: colors.dangerText,
     },
-    row: {
-      minHeight: 56,
+    roomRow: {
+      minHeight: 68,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingVertical: spacing.sm,
-      borderTopWidth: 1,
-      borderTopColor: colors.border,
-      gap: spacing.sm,
+      paddingVertical: spacing.md,
+      gap: spacing.md,
+    },
+    roomAccentBar: {
+      width: 3.5,
+      height: 36,
+      borderRadius: radii.pill,
+    },
+    roomAccentBarOpen: {
+      backgroundColor: colors.primaryText,
+    },
+    roomAccentBarFull: {
+      backgroundColor: colors.accent,
     },
     rowMeta: {
       flex: 1,
-      gap: 2,
+      gap: 3,
     },
     rowTitle: {
       ...typography.subheading,
@@ -908,8 +1039,26 @@ const createStyles = (colors: ThemeColors) =>
       color: colors.textSecondary,
       fontWeight: '400',
     },
+    seatPipsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      marginTop: 4,
+    },
+    seatPip: {
+      width: 16,
+      height: 4,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surfaceMuted,
+    },
+    seatPipActive: {
+      backgroundColor: colors.primaryText,
+    },
+    seatPipFull: {
+      backgroundColor: colors.accent,
+    },
     joinPill: {
-      minHeight: 44,
+      minHeight: 40,
       minWidth: 68,
       paddingHorizontal: spacing.md,
       borderRadius: radii.pill,
@@ -919,10 +1068,17 @@ const createStyles = (colors: ThemeColors) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
+    joinPillFull: {
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.border,
+    },
     joinPillText: {
       ...typography.caption,
-      fontWeight: '600',
+      fontWeight: '700',
       color: colors.primaryText,
+    },
+    joinPillTextFull: {
+      color: colors.textMuted,
     },
     disabled: {
       opacity: 0.5,
@@ -930,6 +1086,16 @@ const createStyles = (colors: ThemeColors) =>
     peerCountLabel: {
       ...typography.caption,
       color: colors.textMuted,
+    },
+    peerRow: {
+      minHeight: 54,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: spacing.sm,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+      gap: spacing.sm,
     },
     peerIdentity: {
       flexDirection: 'row',
@@ -978,7 +1144,8 @@ const createStyles = (colors: ThemeColors) =>
       paddingVertical: 0,
     },
     listContent: {
-      padding: spacing.xl,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.md,
       paddingBottom: spacing.xxl,
     },
     peerListCardHeader: {
@@ -986,17 +1153,19 @@ const createStyles = (colors: ThemeColors) =>
       borderBottomLeftRadius: 0,
       borderBottomRightRadius: 0,
       borderBottomWidth: 0,
-      paddingBottom: spacing.xs,
+      paddingVertical: 0,
+      height: 0,
+      overflow: 'hidden',
     },
     peerListCardItem: {
       backgroundColor: colors.surface,
-      paddingHorizontal: spacing.lg,
+      paddingHorizontal: spacing.md,
       borderLeftWidth: 1,
       borderRightWidth: 1,
       borderColor: colors.border,
     },
     peerListCardLast: {
-      paddingBottom: spacing.lg,
+      paddingBottom: spacing.sm,
       borderBottomWidth: 1,
       borderBottomLeftRadius: radii.lg,
       borderBottomRightRadius: radii.lg,

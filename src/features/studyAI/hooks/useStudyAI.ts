@@ -3,15 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { queryKeys } from '@shared/api';
-<<<<<<< HEAD
-import { isUuid } from '@shared/security';
-=======
 import {
   isValidUuid,
   redactErrorForUser,
   sanitizePlainText,
 } from '@shared/security';
->>>>>>> 66acf41 (4th commit)
 
 import {
   abandonStudySession,
@@ -112,13 +108,8 @@ export function usePostSessionQuiz(sessionId: string) {
   return useQuery({
     queryKey: queryKeys.studyAI.quiz(sessionId),
     queryFn: () => generatePostSessionQuiz(sessionId),
-<<<<<<< HEAD
-    enabled: isUuid(sessionId),
-    staleTime: Infinity,
-=======
     enabled: Boolean(sessionId),
     staleTime: 60_000,
->>>>>>> 66acf41 (4th commit)
   });
 }
 
