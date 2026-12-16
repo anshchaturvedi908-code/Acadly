@@ -10,7 +10,7 @@ interface BannerProps {
 }
 
 /**
- * Inline status callout styled as a flat stationery note with a crisp left accent border.
+ * Inline focus-studio status callout with status indicator dot and crisp left accent bar.
  */
 export function StatusBanner({ message, tone = 'error' }: BannerProps) {
   const styles = useThemeStyles(createStyles);
@@ -19,12 +19,15 @@ export function StatusBanner({ message, tone = 'error' }: BannerProps) {
   return (
     <View
       accessibilityRole="alert"
-      style={[
-        styles.container,
-        isError ? styles.errorBg : styles.successBg,
-      ]}
+      style={[styles.container, isError ? styles.errorBg : styles.successBg]}
     >
-      <Text style={[styles.text, isError ? styles.errorText : styles.successText]}>
+      <View
+        style={[styles.dot, isError ? styles.errorDot : styles.successDot]}
+        accessibilityElementsHidden
+      />
+      <Text
+        style={[styles.text, isError ? styles.errorText : styles.successText]}
+      >
         {message}
       </Text>
     </View>
@@ -34,12 +37,15 @@ export function StatusBanner({ message, tone = 'error' }: BannerProps) {
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     container: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.sm,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.md,
       borderRadius: radii.md,
       marginBottom: spacing.lg,
       borderWidth: 1,
-      borderLeftWidth: 3,
+      borderLeftWidth: 3.5,
     },
     errorBg: {
       backgroundColor: colors.dangerSoft,
@@ -51,10 +57,23 @@ const createStyles = (colors: ThemeColors) =>
       borderColor: colors.successBorder,
       borderLeftColor: colors.success,
     },
+    dot: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+      marginTop: 6,
+    },
+    errorDot: {
+      backgroundColor: colors.dangerText,
+    },
+    successDot: {
+      backgroundColor: colors.successText,
+    },
     text: {
+      flex: 1,
       fontSize: 13,
       lineHeight: 19,
-      fontWeight: '500',
+      fontWeight: '600',
     },
     errorText: {
       color: colors.dangerText,

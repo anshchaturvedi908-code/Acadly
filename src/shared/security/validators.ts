@@ -42,67 +42,18 @@ export const studyNicheSchema = z.enum(STUDY_NICHES, {
 });
 
 const UUID_REGEX =
-<<<<<<< HEAD
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-export function isUuid(value?: string | null): value is string {
-  return typeof value === 'string' && UUID_REGEX.test(value.trim());
-}
-
-const PRIVATE_OR_LOCAL_HOST_REGEX =
-  /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|169\.254\.|0\.|\[::1\]|.*\.local$|.*\.internal$)/i;
-const IP_LITERAL_REGEX = /^(\d{1,3}\.){3}\d{1,3}$|^\[.*\]$/;
-const VALID_PUBLIC_DOMAIN_REGEX = /^[a-z0-9.-]+\.[a-z]{2,}$/i;
-
-/**
- * Verifies an external image or resource URL strictly uses HTTPS with a public
- * domain hostname (blocking credentials, IP literals, and loopback/LAN hosts).
- */
-export function isHttpsUrl(url?: string | null): url is string {
-  if (!url) {
-    return false;
-  }
-  try {
-    const parsed = new URL(url.trim());
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
-      return false;
-    }
-    const host = parsed.hostname.toLowerCase();
-    if (
-      !host ||
-      IP_LITERAL_REGEX.test(host) ||
-      PRIVATE_OR_LOCAL_HOST_REGEX.test(host) ||
-      !VALID_PUBLIC_DOMAIN_REGEX.test(host)
-    ) {
-      return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-=======
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function isValidUuid(value?: string | null): value is string {
   return typeof value === 'string' && UUID_REGEX.test(value.trim());
 }
 
->>>>>>> 66acf41 (4th commit)
 export const avatarUrlSchema = z
   .string()
   .trim()
   .max(500, 'Avatar URL must be at most 500 characters')
   .url('Avatar URL must be a valid URL')
-<<<<<<< HEAD
-  .refine(
-    (url) => isHttpsUrl(url),
-    'Avatar URL must use HTTPS with a public domain',
-  )
-=======
   .refine((url) => isHttpsUrl(url), 'Avatar URL must use a valid HTTPS URL without embedded credentials')
->>>>>>> 66acf41 (4th commit)
   .nullable()
   .optional();
 
@@ -153,8 +104,6 @@ function isDevMode(): boolean {
 }
 
 /**
-<<<<<<< HEAD
-=======
  * Verifies an external image or resource URL strictly uses HTTPS.
  */
 export function isHttpsUrl(url?: string | null): url is string {
@@ -174,7 +123,6 @@ export function isHttpsUrl(url?: string | null): url is string {
 }
 
 /**
->>>>>>> 66acf41 (4th commit)
  * Strips control characters, zero-width evasion chars, and HTML tags (closed
  * or unclosed) while preserving benign math comparisons like "x < 5".
  */

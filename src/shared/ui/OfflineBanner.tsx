@@ -8,7 +8,7 @@ import { radii, spacing, type ThemeColors, typography } from './theme';
 import { useTheme, useThemeStyles } from './ThemeContext';
 
 /**
- * Compact, non-jarring top status pill displayed when offline with tap-to-retry feedback.
+ * Compact top studio status pill displayed when offline with tap-to-retry feedback.
  */
 export function OfflineBanner() {
   const isOffline = useIsOffline();
@@ -68,8 +68,13 @@ export function OfflineBanner() {
           <View style={styles.dot} />
         )}
         <Text style={styles.text} numberOfLines={1} ellipsizeMode="tail">
-          {rechecking ? 'Checking connection...' : 'Offline · Tap to retry'}
+          {rechecking ? 'Checking connection...' : 'Offline mode'}
         </Text>
+        {!rechecking ? (
+          <View style={styles.retryBadge}>
+            <Text style={styles.retryBadgeText}>Retry</Text>
+          </View>
+        ) : null}
       </PressableScale>
     </View>
   );
@@ -79,7 +84,7 @@ const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     wrapper: {
       alignItems: 'center',
-      paddingHorizontal: spacing.xl,
+      paddingHorizontal: spacing.lg,
       paddingTop: spacing.xs,
       paddingBottom: spacing.xs,
       backgroundColor: colors.background,
@@ -89,8 +94,9 @@ const createStyles = (colors: ThemeColors) =>
       alignItems: 'center',
       gap: spacing.sm,
       minHeight: 36,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
+      paddingLeft: spacing.md,
+      paddingRight: spacing.xs,
+      paddingVertical: 4,
       borderRadius: radii.pill,
       backgroundColor: colors.warningSoft,
       borderWidth: 1,
@@ -99,16 +105,30 @@ const createStyles = (colors: ThemeColors) =>
     pillRechecking: {
       backgroundColor: colors.surface,
       borderColor: colors.border,
+      paddingRight: spacing.md,
     },
     dot: {
-      width: 6,
-      height: 6,
-      borderRadius: 3,
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
       backgroundColor: colors.warningText,
     },
     text: {
       ...typography.caption,
-      fontWeight: '600',
+      fontWeight: '700',
+      color: colors.warningText,
+    },
+    retryBadge: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.warningBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 3,
+    },
+    retryBadgeText: {
+      fontSize: 11,
+      fontWeight: '700',
       color: colors.warningText,
     },
   });

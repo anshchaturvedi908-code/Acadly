@@ -105,8 +105,8 @@ export function Button({
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     base: {
-      minHeight: 48,
-      borderRadius: radii.md,
+      minHeight: 50,
+      borderRadius: radii.lg,
       alignItems: 'center',
       justifyContent: 'center',
       paddingHorizontal: spacing.lg,
@@ -118,7 +118,7 @@ const createStyles = (colors: ThemeColors) =>
       borderColor: colors.primary,
     },
     secondary: {
-      backgroundColor: colors.surface,
+      backgroundColor: colors.surfaceMuted,
       borderWidth: 1,
       borderColor: colors.border,
     },
@@ -131,7 +131,7 @@ const createStyles = (colors: ThemeColors) =>
       borderColor: colors.danger,
     },
     disabled: {
-      opacity: 0.56,
+      opacity: 0.52,
     },
     contentWrap: {
       alignItems: 'center',
@@ -144,7 +144,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     label: {
       fontSize: 15,
-      fontWeight: '600',
+      fontWeight: '700',
       letterSpacing: 0.1,
       textAlign: 'center',
     },

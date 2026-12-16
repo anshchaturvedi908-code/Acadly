@@ -7,11 +7,7 @@ export {
   forgotPasswordSchema,
   isHttpsUrl,
   isTrustedRedirectUri,
-<<<<<<< HEAD
-  isUuid,
-=======
   isValidUuid,
->>>>>>> 66acf41 (4th commit)
   passwordSchema,
   profileUpdateSchema,
   redactErrorForUser,
@@ -27,3 +23,5 @@ export {
   type StudyNiche,
   type UpdatePasswordInput,
 } from './validators';
+
+export { isValidUuid as isUuid } from './validators';
