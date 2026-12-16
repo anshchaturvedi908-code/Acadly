@@ -1,10 +1,5 @@
-<<<<<<< HEAD
-import { EdgeFunctionError, invokeEdgeFunction, supabase } from '@shared/api';
-import { isUuid, sanitizePlainText } from '@shared/security';
-=======
 import { invokeEdgeFunction, supabase } from '@shared/api';
 import { isValidUuid } from '@shared/security';
->>>>>>> 66acf41 (4th commit)
 
 import type {
   Counselor,
@@ -76,11 +71,7 @@ export async function fetchWellbeingReportById(
   reportId: string,
   userId: string,
 ): Promise<WellbeingReport | null> {
-<<<<<<< HEAD
-  if (!isUuid(reportId)) {
-=======
   if (!isValidUuid(reportId)) {
->>>>>>> 66acf41 (4th commit)
     return null;
   }
 

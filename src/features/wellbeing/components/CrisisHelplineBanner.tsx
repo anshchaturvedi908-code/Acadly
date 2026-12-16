@@ -5,6 +5,7 @@ import {
   Button,
   radii,
   spacing,
+  tabularNums,
   type ThemeColors,
   typography,
   useThemeStyles,
@@ -49,15 +50,39 @@ export function CrisisHelplineBanner({
       accessibilityRole="alert"
       style={[styles.container, prominent ? styles.urgent : styles.subtle]}
     >
+      <View
+        style={[
+          styles.badgePill,
+          prominent ? styles.badgeUrgent : styles.badgeSubtle,
+        ]}
+      >
+        <View
+          style={[
+            styles.badgeDot,
+            prominent ? styles.dotUrgent : styles.dotSubtle,
+          ]}
+        />
+        <Text
+          style={[
+            styles.badgeText,
+            tabularNums,
+            prominent ? styles.badgeTextUrgent : styles.badgeTextSubtle,
+          ]}
+        >
+          {prominent ? 'IMMEDIATE 24/7 SUPPORT' : '24/7 CONFIDENTIAL HELPLINE'}
+        </Text>
+      </View>
+
       <Text style={[styles.title, prominent && styles.urgentTitle]}>
         {prominent
           ? 'Immediate Support Available — You Are Not Alone'
-          : '24/7 Confidential Crisis Support'}
+          : 'Confidential Crisis Support'}
       </Text>
       <Text style={styles.body}>
         If you are experiencing severe distress or thoughts of self-harm, please
         reach out right away to {CRISIS_HELPLINES.primaryIndia.name}.
       </Text>
+
       <View style={styles.actions}>
         <Button
           label={`Call Tele-MANAS ${CRISIS_HELPLINES.primaryIndia.number}`}
@@ -95,6 +120,7 @@ const createStyles = (colors: ThemeColors) =>
       padding: spacing.lg,
       marginBottom: spacing.lg,
       borderWidth: 1,
+      gap: spacing.xs,
     },
     urgent: {
       backgroundColor: colors.dangerSoft,
@@ -105,11 +131,54 @@ const createStyles = (colors: ThemeColors) =>
     subtle: {
       backgroundColor: colors.surface,
       borderColor: colors.border,
+      borderLeftWidth: 3.5,
+      borderLeftColor: colors.dangerBorderStrong,
+    },
+    badgePill: {
+      alignSelf: 'flex-start',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 3,
+      marginBottom: 2,
+    },
+    badgeUrgent: {
+      backgroundColor: colors.danger,
+      borderColor: colors.danger,
+    },
+    badgeSubtle: {
+      backgroundColor: colors.dangerSoft,
+      borderColor: colors.dangerBorder,
+    },
+    badgeDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+    },
+    dotUrgent: {
+      backgroundColor: colors.onDanger,
+    },
+    dotSubtle: {
+      backgroundColor: colors.dangerText,
+    },
+    badgeText: {
+      fontSize: 10,
+      fontWeight: '700',
+      letterSpacing: 0.7,
+    },
+    badgeTextUrgent: {
+      color: colors.onDanger,
+    },
+    badgeTextSubtle: {
+      color: colors.dangerText,
     },
     title: {
       ...typography.subheading,
+      fontSize: 16,
       color: colors.text,
-      marginBottom: spacing.xs,
     },
     urgentTitle: {
       color: colors.dangerText,
@@ -120,7 +189,7 @@ const createStyles = (colors: ThemeColors) =>
       fontSize: 13.5,
       lineHeight: 20,
       color: colors.textSecondary,
-      marginBottom: spacing.md,
+      marginBottom: spacing.sm,
     },
     actions: {
       gap: spacing.sm,

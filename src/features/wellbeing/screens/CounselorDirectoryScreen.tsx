@@ -38,7 +38,10 @@ import {
 import type { Counselor, CounselorBooking } from '../types';
 import type { WellbeingStackParamList } from '../../../navigation/types';
 
-type Props = NativeStackScreenProps<WellbeingStackParamList, 'CounselorDirectory'>;
+type Props = NativeStackScreenProps<
+  WellbeingStackParamList,
+  'CounselorDirectory'
+>;
 
 const LANGUAGES = [
   'All',
@@ -69,6 +72,14 @@ const AVAILABILITY_LABELS: Record<string, string> = {
   weekends: 'Weekends',
 };
 
+function getCounselorInitials(fullName: string): string {
+  const cleaned = fullName.replace(/^(Dr\.|Mr\.|Ms\.|Mrs\.)\s+/i, '').trim();
+  const parts = cleaned.split(/\s+/);
+  const first = parts[0]?.[0] ?? 'C';
+  const second = parts[1]?.[0] ?? '';
+  return `${first}${second}`.toUpperCase();
+}
+
 const CounselorCard = React.memo(function CounselorCard({
   counselor,
   disabled,
@@ -91,9 +102,20 @@ const CounselorCard = React.memo(function CounselorCard({
   return (
     <View style={styles.card}>
       <View style={styles.cardHeader}>
-        <View style={styles.nameColumn}>
-          <Text style={styles.counselorName}>{counselor.full_name}</Text>
-          <Text style={styles.credentials}>{counselor.credentials}</Text>
+        <View style={styles.identityRow}>
+          <View style={styles.monogramBadge}>
+            <Text style={styles.monogramText}>
+              {getCounselorInitials(counselor.full_name)}
+            </Text>
+          </View>
+          <View style={styles.nameColumn}>
+            <Text style={styles.counselorName} numberOfLines={1}>
+              {counselor.full_name}
+            </Text>
+            <Text style={styles.credentials} numberOfLines={1}>
+              {counselor.credentials}
+            </Text>
+          </View>
         </View>
 
         <View style={styles.headerBadges}>
@@ -104,7 +126,7 @@ const CounselorCard = React.memo(function CounselorCard({
           ) : null}
           {counselor.is_demo ? (
             <View style={styles.demoBadge}>
-              <Text style={styles.demoBadgeText}>Sample Listing</Text>
+              <Text style={styles.demoBadgeText}>Sample</Text>
             </View>
           ) : null}
         </View>
@@ -125,10 +147,17 @@ const CounselorCard = React.memo(function CounselorCard({
       <View style={styles.metaGrid}>
         <View style={styles.metaItem}>
           <Text style={styles.metaLabel}>Session Fee</Text>
-          <Text style={[styles.metaValue, tabularNums]}>
+          <Text
+            style={[
+              styles.metaValue,
+              tabularNums,
+              counselor.fee_inr === 0 && styles.metaValueFree,
+            ]}
+          >
             {counselor.fee_inr === 0 ? 'Free' : `₹${counselor.fee_inr}`}
           </Text>
         </View>
+        <View style={styles.metaDivider} />
         <View style={styles.metaItem}>
           <Text style={styles.metaLabel}>Languages</Text>
           <Text style={styles.metaValue} numberOfLines={1} ellipsizeMode="tail">
@@ -242,6 +271,19 @@ export function CounselorDirectoryScreen({ navigation }: Props) {
     setAvailability('all');
   };
 
+  const freeCounselorCount = useMemo(
+    () => allVerifiedCounselors.filter((c) => c.fee_inr === 0).length,
+    [allVerifiedCounselors],
+  );
+
+  const activeBookingCount = useMemo(
+    () =>
+      bookings.filter(
+        (b) => b.status === 'requested' || b.status === 'confirmed',
+      ).length,
+    [bookings],
+  );
+
   const counselorNameById = useMemo(() => {
     const source =
       allVerifiedCounselors.length > 0 ? allVerifiedCounselors : counselors;
@@ -344,17 +386,56 @@ export function CounselorDirectoryScreen({ navigation }: Props) {
 
   return (
     <Screen>
-      <View style={styles.headerRow}>
-        <View style={styles.headerCopy}>
-          <Text style={styles.title} accessibilityRole="header">
+      {/* Obsidian Counselor Care Hero Card */}
+      <View style={styles.heroCard}>
+        <View style={styles.heroTopRow}>
+          <View style={styles.heroTagPill}>
+            <View style={styles.heroLiveDot} />
+            <Text style={styles.heroTagText}>Verified Care</Text>
+          </View>
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            onPress={goBackSafe}
+            scaleTo={0.95}
+            style={styles.heroBackPill}
+          >
+            <Text style={styles.heroBackText}>Back</Text>
+          </PressableScale>
+        </View>
+
+        <View style={styles.heroCopy}>
+          <Text style={styles.heroTitle} accessibilityRole="header">
             Counselor Directory
           </Text>
-          <Text style={styles.subtitle}>
-            Verified student counselors supporting stress, workload, and mental
-            wellbeing.
+          <Text style={styles.heroSubtitle}>
+            Verified student counselors supporting exam stress, focus burnout,
+            and emotional wellbeing.
           </Text>
         </View>
-        <Button label="Back" variant="ghost" onPress={goBackSafe} />
+
+        <View style={styles.heroBentoRow}>
+          <View style={styles.heroBentoItem}>
+            <Text style={styles.heroBentoLabel}>Verified</Text>
+            <Text style={[styles.heroBentoAccent, tabularNums]}>
+              {allVerifiedCounselors.length || counselors.length}
+            </Text>
+          </View>
+          <View style={styles.heroBentoDivider} />
+          <View style={styles.heroBentoItem}>
+            <Text style={styles.heroBentoLabel}>Free (₹0)</Text>
+            <Text style={[styles.heroBentoValue, tabularNums]}>
+              {freeCounselorCount}
+            </Text>
+          </View>
+          <View style={styles.heroBentoDivider} />
+          <View style={styles.heroBentoItem}>
+            <Text style={styles.heroBentoLabel}>Requests</Text>
+            <Text style={[styles.heroBentoValue, tabularNums]}>
+              {activeBookingCount}
+            </Text>
+          </View>
+        </View>
       </View>
 
       <CrisisHelplineBanner prominent={false} />
@@ -363,22 +444,26 @@ export function CounselorDirectoryScreen({ navigation }: Props) {
         <StatusBanner message={banner.message} tone={banner.tone} />
       ) : null}
 
-      {/* Horizontally scrollable tactile filter chip tracks */}
-      <View style={styles.filterCard}>
-        <View style={styles.filterHeader}>
-          <Text style={styles.filterCardTitle}>Filter Counselors</Text>
-          {hasActiveFilters ? (
-            <PressableScale
-              accessibilityLabel="Reset counselor filters"
-              hitSlop={8}
-              onPress={resetFilters}
-              style={styles.resetPill}
-            >
-              <Text style={styles.resetPillText}>Reset</Text>
-            </PressableScale>
-          ) : null}
-        </View>
+      {/* Filter Controls */}
+      <View style={styles.sectionHeaderRow}>
+        <Text style={styles.sectionEyebrow}>FILTER COUNSELORS</Text>
+        {hasActiveFilters ? (
+          <PressableScale
+            accessibilityLabel="Reset counselor filters"
+            hitSlop={8}
+            onPress={resetFilters}
+            style={styles.resetPill}
+          >
+            <Text style={styles.resetPillText}>Reset</Text>
+          </PressableScale>
+        ) : (
+          <Text style={[styles.sectionMeta, tabularNums]}>
+            {counselors.length} shown
+          </Text>
+        )}
+      </View>
 
+      <View style={styles.filterCard}>
         <Text style={styles.filterLabel}>Language</Text>
         <ScrollView
           horizontal
@@ -482,12 +567,12 @@ export function CounselorDirectoryScreen({ navigation }: Props) {
           <View style={styles.card}>
             <SkeletonBox width="62%" height={20} borderRadius={radii.sm} />
             <SkeletonBox width="45%" height={14} borderRadius={radii.sm} />
-            <SkeletonBox width="100%" height={44} borderRadius={radii.md} />
+            <SkeletonBox width="100%" height={46} borderRadius={radii.md} />
           </View>
           <View style={styles.card}>
             <SkeletonBox width="56%" height={20} borderRadius={radii.sm} />
             <SkeletonBox width="40%" height={14} borderRadius={radii.sm} />
-            <SkeletonBox width="100%" height={44} borderRadius={radii.md} />
+            <SkeletonBox width="100%" height={46} borderRadius={radii.md} />
           </View>
         </View>
       ) : isCounselorsError ? (
@@ -545,65 +630,68 @@ export function CounselorDirectoryScreen({ navigation }: Props) {
           />
         </View>
       ) : bookings.length > 0 ? (
-        <View style={styles.card}>
-          <Text style={styles.filterCardTitle}>Session Request History</Text>
-          {bookings.map((b, index) => (
-            <View key={b.id}>
-              {index > 0 ? <View style={styles.hairline} /> : null}
-              <View style={styles.bookingRow}>
-                <View style={styles.bookingInfo}>
-                  <Text style={styles.bookingName}>
-                    {counselorNameById.get(b.counselor_id) ?? 'Counselor'}
-                  </Text>
-                  <Text style={styles.metaCaption}>
-                    {b.preferred_slot} · {b.session_mode.toUpperCase()} ·{' '}
-                    {b.preferred_language}
-                  </Text>
-                </View>
-
-                <View style={styles.bookingRight}>
-                  <View
-                    style={[
-                      styles.bookingBadge,
-                      b.status === 'confirmed'
-                        ? styles.bookedConfirmed
-                        : b.status === 'cancelled'
-                          ? styles.bookedCancelled
-                          : styles.bookedRequested,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.bookingBadgeText,
-                        b.status === 'confirmed'
-                          ? styles.bookedConfirmedText
-                          : b.status === 'cancelled'
-                            ? styles.bookedCancelledText
-                            : styles.bookedRequestedText,
-                      ]}
-                    >
-                      {b.status}
+        <>
+          <Text style={styles.sectionEyebrow}>SESSION REQUEST HISTORY</Text>
+          <View style={styles.card}>
+            {bookings.map((b, index) => (
+              <View key={b.id}>
+                {index > 0 ? <View style={styles.hairline} /> : null}
+                <View style={styles.bookingRow}>
+                  <View style={styles.bookingInfo}>
+                    <Text style={styles.bookingName}>
+                      {counselorNameById.get(b.counselor_id) ?? 'Counselor'}
+                    </Text>
+                    <Text style={styles.metaCaption}>
+                      {b.preferred_slot} · {b.session_mode.toUpperCase()} ·{' '}
+                      {b.preferred_language}
                     </Text>
                   </View>
 
-                  {b.status === 'requested' ? (
-                    <PressableScale
-                      accessibilityLabel="Cancel session request"
-                      disabled={cancelBooking.isPending || isOffline}
-                      hitSlop={6}
-                      onPress={() => void handleCancelBooking(b.id)}
-                      style={styles.cancelChip}
+                  <View style={styles.bookingRight}>
+                    <View
+                      style={[
+                        styles.bookingBadge,
+                        b.status === 'confirmed'
+                          ? styles.bookedConfirmed
+                          : b.status === 'cancelled'
+                            ? styles.bookedCancelled
+                            : styles.bookedRequested,
+                      ]}
                     >
-                      <Text style={styles.cancelChipText}>Cancel</Text>
-                    </PressableScale>
-                  ) : null}
+                      <Text
+                        style={[
+                          styles.bookingBadgeText,
+                          b.status === 'confirmed'
+                            ? styles.bookedConfirmedText
+                            : b.status === 'cancelled'
+                              ? styles.bookedCancelledText
+                              : styles.bookedRequestedText,
+                        ]}
+                      >
+                        {b.status}
+                      </Text>
+                    </View>
+
+                    {b.status === 'requested' ? (
+                      <PressableScale
+                        accessibilityLabel="Cancel session request"
+                        disabled={cancelBooking.isPending || isOffline}
+                        hitSlop={6}
+                        onPress={() => void handleCancelBooking(b.id)}
+                        style={styles.cancelChip}
+                      >
+                        <Text style={styles.cancelChipText}>Cancel</Text>
+                      </PressableScale>
+                    ) : null}
+                  </View>
                 </View>
               </View>
-            </View>
-          ))}
-        </View>
+            ))}
+          </View>
+        </>
       ) : null}
 
+      {/* Obsidian Bottom Sheet Booking Modal */}
       <Modal
         visible={Boolean(selectedCounselor)}
         transparent
@@ -617,29 +705,42 @@ export function CounselorDirectoryScreen({ navigation }: Props) {
             onPress={closeBookingModal}
             style={styles.sheetDismiss}
           />
-          <View
-            style={[
-              styles.sheetCard,
-              {
-                paddingBottom: Math.max(insets.bottom, spacing.lg),
-                paddingLeft: Math.max(insets.left, spacing.xl),
-                paddingRight: Math.max(insets.right, spacing.xl),
-              },
-            ]}
-          >
-            <View style={styles.sheetHandle} />
+          <View style={styles.sheetCard}>
+            <View style={styles.sheetHeaderShell}>
+              <View style={styles.sheetHandle} />
+              <View style={styles.sheetHeaderRow}>
+                <View style={styles.sheetHeaderCopy}>
+                  <Text style={styles.sheetTitle} accessibilityRole="header">
+                    Book Session
+                  </Text>
+                  <Text style={styles.sheetSubtitle} numberOfLines={1}>
+                    {selectedCounselor?.full_name} ·{' '}
+                    {selectedCounselor?.next_available_slot}
+                  </Text>
+                </View>
+                <PressableScale
+                  accessibilityLabel="Close booking sheet"
+                  disabled={createBooking.isPending}
+                  onPress={closeBookingModal}
+                  style={styles.heroBackPill}
+                >
+                  <Text style={styles.heroBackText}>Close</Text>
+                </PressableScale>
+              </View>
+            </View>
+
             <ScrollView
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
+              contentContainerStyle={[
+                styles.sheetBody,
+                {
+                  paddingBottom: Math.max(insets.bottom, spacing.lg),
+                  paddingLeft: Math.max(insets.left, spacing.lg),
+                  paddingRight: Math.max(insets.right, spacing.lg),
+                },
+              ]}
             >
-              <Text style={styles.sheetTitle} accessibilityRole="header">
-                Book Session
-              </Text>
-              <Text style={styles.sheetSubtitle}>
-                {selectedCounselor?.full_name} ·{' '}
-                {selectedCounselor?.next_available_slot}
-              </Text>
-
               {modalError ? (
                 <StatusBanner message={modalError} tone="error" />
               ) : null}
@@ -726,48 +827,134 @@ export function CounselorDirectoryScreen({ navigation }: Props) {
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    headerRow: {
+    heroCard: {
+      backgroundColor: colors.timerCard,
+      borderWidth: 1,
+      borderColor: colors.timerCardBorder,
+      borderRadius: 22,
+      padding: spacing.lg,
+      marginBottom: spacing.lg,
+      gap: spacing.md,
+    },
+    heroTopRow: {
       flexDirection: 'row',
-      alignItems: 'flex-start',
+      alignItems: 'center',
       justifyContent: 'space-between',
       gap: spacing.sm,
-      marginBottom: spacing.lg,
     },
-    headerCopy: {
-      flex: 1,
-      gap: spacing.xs,
+    heroTagPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: colors.videoTileSageBg,
+      borderWidth: 1,
+      borderColor: colors.videoTileSageBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 5,
     },
-    title: {
+    heroLiveDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+      backgroundColor: colors.timerCardAccent,
+    },
+    heroTagText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
+    },
+    heroBackPill: {
+      minHeight: 34,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+      backgroundColor: colors.videoTileStatusBg,
+      borderWidth: 1,
+      borderColor: colors.videoTileStatusBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    heroBackText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.timerCardText,
+    },
+    heroCopy: {
+      gap: 4,
+    },
+    heroTitle: {
       ...typography.title,
-      color: colors.text,
+      fontSize: 23,
+      color: colors.timerCardText,
     },
-    subtitle: {
-      ...typography.body,
-      fontSize: 14,
+    heroSubtitle: {
+      fontSize: 13,
+      lineHeight: 19,
+      color: colors.timerCardLabel,
+    },
+    heroBentoRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderTopWidth: 1,
+      borderTopColor: colors.timerCardBorder,
+      paddingTop: spacing.md,
+    },
+    heroBentoItem: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 2,
+    },
+    heroBentoDivider: {
+      width: 1,
+      height: 26,
+      backgroundColor: colors.timerCardBorder,
+    },
+    heroBentoLabel: {
+      fontSize: 11,
+      fontWeight: '500',
+      color: colors.timerCardLabel,
+    },
+    heroBentoValue: {
+      fontSize: 16,
+      fontWeight: '700',
+      color: colors.timerCardText,
+    },
+    heroBentoAccent: {
+      fontSize: 16,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
+    },
+    sectionHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: spacing.sm,
+      paddingHorizontal: spacing.xs,
+    },
+    sectionEyebrow: {
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
+      letterSpacing: 0.9,
       color: colors.textSecondary,
+      marginBottom: spacing.sm,
+      paddingHorizontal: spacing.xs,
+    },
+    sectionMeta: {
+      ...typography.caption,
+      color: colors.textMuted,
     },
     filterCard: {
       ...hairline.card(colors),
       padding: spacing.lg,
-      marginBottom: spacing.xl,
+      marginBottom: spacing.lg,
       gap: spacing.xs,
-    },
-    filterHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      marginBottom: spacing.xs,
-    },
-    filterCardTitle: {
-      ...typography.subheading,
-      fontSize: 15,
-      color: colors.text,
     },
     resetPill: {
       minHeight: 30,
-      paddingHorizontal: spacing.sm,
+      paddingHorizontal: spacing.md,
       borderRadius: radii.pill,
-      backgroundColor: colors.surfaceMuted,
+      backgroundColor: colors.surface,
       borderWidth: 1,
       borderColor: colors.border,
       alignItems: 'center',
@@ -775,11 +962,12 @@ const createStyles = (colors: ThemeColors) =>
     },
     resetPillText: {
       fontSize: 11,
-      fontWeight: '600',
+      fontWeight: '700',
       color: colors.primaryText,
     },
     filterLabel: {
       ...typography.caption,
+      fontWeight: '600',
       color: colors.textSecondary,
       marginTop: spacing.xs,
       marginBottom: 4,
@@ -798,7 +986,7 @@ const createStyles = (colors: ThemeColors) =>
       marginBottom: spacing.md,
     },
     chip: {
-      minHeight: 40,
+      minHeight: 38,
       justifyContent: 'center',
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.xs,
@@ -808,8 +996,8 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.background,
     },
     chipActive: {
-      backgroundColor: colors.primarySoft,
-      borderColor: colors.primaryText,
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
     },
     chipText: {
       fontSize: 12.5,
@@ -817,7 +1005,8 @@ const createStyles = (colors: ThemeColors) =>
       color: colors.textSecondary,
     },
     chipTextActive: {
-      color: colors.primaryText,
+      color: colors.onPrimary,
+      fontWeight: '700',
     },
     skeletonStack: {
       gap: spacing.md,
@@ -854,13 +1043,34 @@ const createStyles = (colors: ThemeColors) =>
       alignItems: 'flex-start',
       gap: spacing.sm,
     },
+    identityRow: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+    },
+    monogramBadge: {
+      width: 42,
+      height: 42,
+      borderRadius: 21,
+      backgroundColor: colors.primarySoft,
+      borderWidth: 1,
+      borderColor: colors.primaryBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    monogramText: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.primaryText,
+    },
     nameColumn: {
       flex: 1,
       gap: 2,
     },
     counselorName: {
       ...typography.heading,
-      fontSize: 17,
+      fontSize: 16,
       color: colors.text,
     },
     credentials: {
@@ -882,7 +1092,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     verifiedPillText: {
       fontSize: 11,
-      fontWeight: '600',
+      fontWeight: '700',
       color: colors.primaryText,
     },
     demoBadge: {
@@ -900,7 +1110,6 @@ const createStyles = (colors: ThemeColors) =>
     },
     bio: {
       ...typography.body,
-      fontSize: 14,
       lineHeight: 20,
       color: colors.text,
     },
@@ -910,7 +1119,9 @@ const createStyles = (colors: ThemeColors) =>
       gap: spacing.xs,
     },
     specialtyChip: {
-      backgroundColor: colors.surfaceMuted,
+      backgroundColor: colors.background,
+      borderWidth: 1,
+      borderColor: colors.border,
       borderRadius: radii.sm,
       paddingHorizontal: spacing.sm,
       paddingVertical: 3,
@@ -922,15 +1133,23 @@ const createStyles = (colors: ThemeColors) =>
     },
     metaGrid: {
       flexDirection: 'row',
-      borderTopWidth: 1,
-      borderBottomWidth: 1,
+      alignItems: 'center',
+      backgroundColor: colors.background,
+      borderWidth: 1,
       borderColor: colors.border,
+      borderRadius: radii.md,
       paddingVertical: spacing.sm,
+      paddingHorizontal: spacing.md,
       gap: spacing.md,
     },
     metaItem: {
       flex: 1,
       gap: 2,
+    },
+    metaDivider: {
+      width: 1,
+      height: 28,
+      backgroundColor: colors.border,
     },
     metaLabel: {
       fontSize: 11,
@@ -940,6 +1159,9 @@ const createStyles = (colors: ThemeColors) =>
       ...typography.label,
       fontSize: 13.5,
       color: colors.text,
+    },
+    metaValueFree: {
+      color: colors.successText,
     },
     availabilityBar: {
       flexDirection: 'row',
@@ -952,18 +1174,18 @@ const createStyles = (colors: ThemeColors) =>
       borderColor: colors.accentBorder,
       borderRadius: radii.pill,
       paddingHorizontal: spacing.sm,
-      paddingVertical: 2,
+      paddingVertical: 3,
     },
     availabilityTagText: {
       fontSize: 11,
-      fontWeight: '600',
+      fontWeight: '700',
       color: colors.accentText,
     },
     slotText: {
       flex: 1,
       ...typography.caption,
       color: colors.textSecondary,
-      fontWeight: '400',
+      fontWeight: '500',
     },
     bookedSection: {
       gap: spacing.sm,
@@ -1036,11 +1258,11 @@ const createStyles = (colors: ThemeColors) =>
     },
     bookingBadgeText: {
       fontSize: 11,
-      fontWeight: '600',
+      fontWeight: '700',
       textTransform: 'capitalize',
     },
     cancelChip: {
-      minHeight: 36,
+      minHeight: 34,
       paddingHorizontal: spacing.sm,
       justifyContent: 'center',
     },
@@ -1059,32 +1281,51 @@ const createStyles = (colors: ThemeColors) =>
     },
     sheetCard: {
       backgroundColor: colors.background,
-      borderTopLeftRadius: 22,
-      borderTopRightRadius: 22,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
       borderTopWidth: 1,
-      borderColor: colors.border,
-      paddingTop: spacing.sm,
+      borderColor: colors.timerCardBorder,
       maxHeight: '85%',
+      overflow: 'hidden',
+    },
+    sheetHeaderShell: {
+      backgroundColor: colors.timerCard,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.timerCardBorder,
+      paddingTop: spacing.sm,
+      paddingHorizontal: spacing.lg,
+      paddingBottom: spacing.md,
+      gap: spacing.sm,
     },
     sheetHandle: {
       alignSelf: 'center',
-      width: 36,
+      width: 40,
       height: 4,
       borderRadius: 2,
-      backgroundColor: colors.border,
-      marginBottom: spacing.md,
+      backgroundColor: colors.timerCardBorder,
+    },
+    sheetHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+    },
+    sheetHeaderCopy: {
+      flex: 1,
+      gap: 2,
     },
     sheetTitle: {
-      ...typography.title,
-      fontSize: 22,
-      color: colors.text,
-      marginBottom: 4,
+      ...typography.heading,
+      fontSize: 18,
+      color: colors.timerCardText,
     },
     sheetSubtitle: {
-      ...typography.body,
-      fontSize: 14,
-      color: colors.textSecondary,
-      marginBottom: spacing.lg,
+      ...typography.caption,
+      color: colors.timerCardLabel,
+      fontWeight: '400',
+    },
+    sheetBody: {
+      paddingTop: spacing.lg,
     },
     modalActions: {
       gap: spacing.sm,
