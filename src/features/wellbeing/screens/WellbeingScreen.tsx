@@ -60,6 +60,7 @@ const ENERGY_STEPS = [
   'Alert',
   'Energized',
 ] as const;
+const SLEEP_PRESETS = [6, 7, 7.5, 8] as const;
 
 function parseStrictSleepHours(raw: string): number | null {
   const normalized = raw.trim().replace(',', '.');
@@ -120,13 +121,27 @@ export function WellbeingScreen({ navigation }: Props) {
     [effectiveSleepForPrompt, energyLevel, moodScore, stressLevel],
   );
 
-  const logs = logsData?.logs ?? [];
+  const logs = useMemo(() => logsData?.logs ?? [], [logsData?.logs]);
   const daysLogged = logsData?.daysLogged ?? 0;
   const latestLog = logs[0];
   const latestReport = reports[0];
   const todayLocalDate = getLocalCalendarDate();
   const todayLog = logs.find((entry) => entry.logDate === todayLocalDate);
   const hasTodayLog = Boolean(todayLog);
+
+  const heroSummary = useMemo(() => {
+    if (logs.length === 0) {
+      return { avgSleep: '--', avgMood: '--' };
+    }
+    const sleepSum = logs.reduce((acc, item) => acc + item.sleepHours, 0);
+    const moodSum = logs.reduce((acc, item) => acc + item.moodScore, 0);
+    return {
+      avgSleep: `${(sleepSum / logs.length).toFixed(1)}h`,
+      avgMood: `${(moodSum / logs.length).toFixed(1)}/5`,
+    };
+  }, [logs]);
+
+  const unlockPercent = Math.min(100, Math.round((daysLogged / 7) * 100));
 
   // Prefill today's check-in inputs cleanly on initial load without wiping user edits
   const hydratedTodayRef = useRef<string | null>(null);
@@ -223,14 +238,82 @@ export function WellbeingScreen({ navigation }: Props) {
 
   return (
     <Screen>
-      <View style={styles.header}>
-        <Text style={styles.title} accessibilityRole="header">
-          Student Wellbeing
-        </Text>
-        <Text style={styles.subtitle}>
-          Private encrypted reflection journal, study-stress patterns, and
-          non-diagnostic wellness screenings.
-        </Text>
+      {/* Obsidian Insights & Wellbeing Hero Card */}
+      <View style={styles.heroCard}>
+        <View style={styles.heroTopRow}>
+          <View style={styles.heroLockPill}>
+            <View style={styles.heroLiveDot} />
+            <Text style={styles.heroLockText}>Encrypted · {todayLocalDate}</Text>
+          </View>
+          <View
+            style={[
+              styles.heroStatusPill,
+              hasTodayLog ? styles.heroStatusDone : styles.heroStatusPending,
+            ]}
+          >
+            <Text
+              style={[
+                styles.heroStatusText,
+                hasTodayLog
+                  ? styles.heroStatusTextDone
+                  : styles.heroStatusTextPending,
+              ]}
+            >
+              {hasTodayLog ? 'Logged Today' : 'Check-In Due'}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.heroCopy}>
+          <Text style={styles.heroTitle} accessibilityRole="header">
+            Wellbeing Insights
+          </Text>
+          <Text style={styles.heroSubtitle}>
+            Private reflection journal, sleep & study-stress analytics, and
+            non-diagnostic screenings.
+          </Text>
+        </View>
+
+        <View style={styles.heroBentoRow}>
+          <View style={styles.heroBentoItem}>
+            <Text style={styles.heroBentoLabel}>Check-Ins</Text>
+            <Text style={[styles.heroBentoAccent, tabularNums]}>
+              {daysLogged}d
+            </Text>
+          </View>
+          <View style={styles.heroBentoDivider} />
+          <View style={styles.heroBentoItem}>
+            <Text style={styles.heroBentoLabel}>Avg Sleep</Text>
+            <Text style={[styles.heroBentoValue, tabularNums]}>
+              {heroSummary.avgSleep}
+            </Text>
+          </View>
+          <View style={styles.heroBentoDivider} />
+          <View style={styles.heroBentoItem}>
+            <Text style={styles.heroBentoLabel}>Avg Mood</Text>
+            <Text style={[styles.heroBentoValue, tabularNums]}>
+              {heroSummary.avgMood}
+            </Text>
+          </View>
+        </View>
+
+        {daysLogged < 7 ? (
+          <View style={styles.heroProgressWrap}>
+            <View style={styles.heroProgressRow}>
+              <Text style={styles.heroProgressLabel}>
+                7-Day Screening Progress
+              </Text>
+              <Text style={[styles.heroProgressPct, tabularNums]}>
+                {daysLogged}/7 · {unlockPercent}%
+              </Text>
+            </View>
+            <View style={styles.heroProgressTrack}>
+              <View
+                style={[styles.heroProgressFill, { width: `${unlockPercent}%` }]}
+              />
+            </View>
+          </View>
+        ) : null}
       </View>
 
       {persistentCrisisActive ? <CrisisHelplineBanner prominent /> : null}
@@ -273,20 +356,13 @@ export function WellbeingScreen({ navigation }: Props) {
         </View>
       ) : null}
 
-      {/* Daily Check-In Studio Card */}
-      <View style={styles.card}>
-        <View style={styles.cardHeaderRow}>
-          <View>
-            <Text style={styles.cardTitle}>Daily Reflection</Text>
-            <Text style={styles.cardDateCaption}>{todayLocalDate}</Text>
-          </View>
-          {hasTodayLog ? (
-            <View style={styles.savedPill}>
-              <Text style={styles.savedPillText}>Logged Today</Text>
-            </View>
-          ) : null}
-        </View>
+      {/* Section 1: Daily Reflection */}
+      <View style={styles.sectionHeaderRow}>
+        <Text style={styles.sectionEyebrow}>DAILY CHECK-IN</Text>
+        <Text style={[styles.sectionMeta, tabularNums]}>{todayLocalDate}</Text>
+      </View>
 
+      <View style={styles.card}>
         <ScaleSelector
           label="1. Overall Mood"
           value={moodScore}
@@ -297,11 +373,41 @@ export function WellbeingScreen({ navigation }: Props) {
           tone="primary"
         />
 
-        {/* Tactile Sleep Stepper (0-24 hrs) */}
+        {/* Tactile Sleep Stepper + Quick Presets */}
         <View style={styles.sleepBlock}>
           <View style={styles.sleepLabelRow}>
             <Text style={styles.sectionLabel}>2. Sleep Last Night</Text>
             <Text style={styles.sleepRangeHint}>0 – 24 hrs</Text>
+          </View>
+
+          <View style={styles.sleepPresetRow}>
+            {SLEEP_PRESETS.map((hrs) => {
+              const active = parsedSleepHours === hrs;
+              return (
+                <PressableScale
+                  key={hrs}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${hrs} hours sleep`}
+                  accessibilityState={{ selected: active }}
+                  onPress={() => setSleepHoursText(String(hrs))}
+                  scaleTo={0.95}
+                  style={[
+                    styles.sleepPresetChip,
+                    active && styles.sleepPresetChipActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.sleepPresetText,
+                      tabularNums,
+                      active && styles.sleepPresetTextActive,
+                    ]}
+                  >
+                    {hrs}h
+                  </Text>
+                </PressableScale>
+              );
+            })}
           </View>
 
           <View
@@ -372,9 +478,9 @@ export function WellbeingScreen({ navigation }: Props) {
           tone="primary"
         />
 
-        {/* Warm Editorial Callout for Question 5 */}
+        {/* Warm Callout for Question 5 */}
         <View style={styles.adaptiveCallout}>
-          <Text style={styles.adaptiveEyebrow}>Adaptive Follow-Up · Q5</Text>
+          <Text style={styles.adaptiveEyebrow}>ADAPTIVE FOLLOW-UP · Q5</Text>
           <Text style={styles.adaptivePromptText}>
             {adaptivePrompt.question}
           </Text>
@@ -389,11 +495,13 @@ export function WellbeingScreen({ navigation }: Props) {
           />
         </View>
 
-        {/* Stationery Journal Note */}
+        {/* Encrypted Journal Note */}
         <View style={styles.journalCard}>
           <View style={styles.journalHeader}>
             <Text style={styles.journalTitle}>Private Reflection</Text>
-            <Text style={styles.journalEncryptedTag}>Encrypted</Text>
+            <View style={styles.journalEncryptedPill}>
+              <Text style={styles.journalEncryptedTag}>Encrypted</Text>
+            </View>
           </View>
           <TextInput
             accessibilityLabel="Private reflection note"
@@ -429,29 +537,40 @@ export function WellbeingScreen({ navigation }: Props) {
         />
       </View>
 
-      {/* 14-Day Visualization & Unlock Progress */}
+      {/* Section 2: 14-Day Analytics */}
+      <View style={styles.sectionHeaderRow}>
+        <Text style={styles.sectionEyebrow}>14-DAY ANALYTICS</Text>
+        <Text style={[styles.sectionMeta, tabularNums]}>
+          {logs.length} logged
+        </Text>
+      </View>
+
       <Suspense
         fallback={
           <View style={styles.chartSkeleton}>
             <SkeletonBox width="52%" height={18} borderRadius={radii.sm} />
-            <SkeletonBox width="100%" height={108} borderRadius={radii.md} />
+            <SkeletonBox width="100%" height={116} borderRadius={radii.md} />
           </View>
         }
       >
         <LazyWellbeingTrendChart logs={logs} daysLogged={daysLogged} />
       </Suspense>
 
-      {/* Understated Non-Judgmental Passive Signals */}
+      {/* Section 3: Gentle Pattern Signals */}
+      <View style={styles.sectionHeaderRow}>
+        <Text style={styles.sectionEyebrow}>STUDY RHYTHM SIGNALS</Text>
+        <Text style={styles.sectionMeta}>Past 7 days</Text>
+      </View>
+
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Gentle Pattern Signals</Text>
         <Text style={styles.passiveSubtitle}>
-          Observed automatically over the past 7 days to support balance—never
-          judged or penalized.
+          Observed automatically to support healthy balance — never judged or
+          penalized.
         </Text>
         {isLogsLoading ? (
           <View style={styles.chipRow}>
-            <SkeletonBox width="48%" height={56} borderRadius={radii.md} />
-            <SkeletonBox width="48%" height={56} borderRadius={radii.md} />
+            <SkeletonBox width="48%" height={68} borderRadius={radii.md} />
+            <SkeletonBox width="48%" height={68} borderRadius={radii.md} />
           </View>
         ) : isLogsError ? (
           <Text style={styles.muted}>
@@ -460,12 +579,14 @@ export function WellbeingScreen({ navigation }: Props) {
         ) : (
           <View style={styles.chipRow}>
             <View style={styles.insightChip}>
+              <View style={styles.insightAccentPrimary} />
               <Text style={[styles.insightValue, tabularNums]}>
                 {latestLog?.lateNightStudyStreak ?? 0}d
               </Text>
-              <Text style={styles.insightLabel}>Late-night study streak</Text>
+              <Text style={styles.insightLabel}>Late-night streak</Text>
             </View>
             <View style={styles.insightChip}>
+              <View style={styles.insightAccentWarm} />
               <Text style={[styles.insightValue, tabularNums]}>
                 {latestLog?.skippedSessionsCount ?? 0}
               </Text>
@@ -475,13 +596,31 @@ export function WellbeingScreen({ navigation }: Props) {
         )}
       </View>
 
-      {/* 7-14 Day AI Screening Digest Card */}
+      {/* Section 4: AI Screening & Counselor Support */}
+      <View style={styles.sectionHeaderRow}>
+        <Text style={styles.sectionEyebrow}>SCREENING & CARE</Text>
+        <Text style={[styles.sectionMeta, tabularNums]}>
+          {daysLogged} / 7 days
+        </Text>
+      </View>
+
       <View style={styles.card}>
         <View style={[styles.cardHeaderRow, styles.compactHeaderRow]}>
           <Text style={styles.cardTitle}>7–14 Day Wellness Screening</Text>
-          <View style={styles.daysBadge}>
-            <Text style={[styles.daysBadgeText, tabularNums]}>
-              {daysLogged} / 7 days
+          <View
+            style={[
+              styles.daysBadge,
+              daysLogged >= 7 && styles.daysBadgeUnlocked,
+            ]}
+          >
+            <Text
+              style={[
+                styles.daysBadgeText,
+                tabularNums,
+                daysLogged >= 7 && styles.daysBadgeTextUnlocked,
+              ]}
+            >
+              {daysLogged >= 7 ? 'Unlocked' : `${daysLogged} / 7d`}
             </Text>
           </View>
         </View>
@@ -515,10 +654,9 @@ export function WellbeingScreen({ navigation }: Props) {
             }
           />
         ) : null}
-      </View>
 
-      {/* Counselor Directory */}
-      <View style={styles.card}>
+        <View style={styles.cardDivider} />
+
         <Text style={styles.cardTitle}>Counselor Support Directory</Text>
         <Text style={styles.body}>
           Browse verified student counselors by language, fee tier, and open
@@ -542,19 +680,167 @@ export function WellbeingScreen({ navigation }: Props) {
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    header: {
-      marginBottom: spacing.xl,
+    heroCard: {
+      backgroundColor: colors.timerCard,
+      borderWidth: 1,
+      borderColor: colors.timerCardBorder,
+      borderRadius: 22,
+      padding: spacing.lg,
+      marginBottom: spacing.lg,
+      gap: spacing.md,
+    },
+    heroTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+    },
+    heroLockPill: {
+      flexShrink: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      backgroundColor: colors.videoTileStatusBg,
+      borderWidth: 1,
+      borderColor: colors.videoTileStatusBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 6,
+    },
+    heroLiveDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+      backgroundColor: colors.timerCardAccent,
+    },
+    heroLockText: {
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '600',
+      color: colors.timerCardText,
+    },
+    heroStatusPill: {
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 5,
+    },
+    heroStatusDone: {
+      backgroundColor: colors.videoTileSageBg,
+      borderColor: colors.videoTileSageBorder,
+    },
+    heroStatusPending: {
+      backgroundColor: colors.videoTileWarmBg,
+      borderColor: colors.videoTileWarmBorder,
+    },
+    heroStatusText: {
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
+    },
+    heroStatusTextDone: {
+      color: colors.timerCardAccent,
+    },
+    heroStatusTextPending: {
+      color: colors.videoTileAccentWarm,
+    },
+    heroCopy: {
+      gap: 4,
+    },
+    heroTitle: {
+      ...typography.title,
+      fontSize: 24,
+      color: colors.timerCardText,
+    },
+    heroSubtitle: {
+      fontSize: 13,
+      lineHeight: 19,
+      color: colors.timerCardLabel,
+    },
+    heroBentoRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderTopWidth: 1,
+      borderColor: colors.timerCardBorder,
+      paddingTop: spacing.md,
+    },
+    heroBentoItem: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 2,
+    },
+    heroBentoDivider: {
+      width: 1,
+      height: 26,
+      backgroundColor: colors.timerCardBorder,
+    },
+    heroBentoLabel: {
+      fontSize: 11,
+      lineHeight: 14,
+      fontWeight: '500',
+      color: colors.timerCardLabel,
+    },
+    heroBentoValue: {
+      fontSize: 17,
+      lineHeight: 22,
+      fontWeight: '700',
+      color: colors.timerCardText,
+    },
+    heroBentoAccent: {
+      fontSize: 17,
+      lineHeight: 22,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
+    },
+    heroProgressWrap: {
+      borderTopWidth: 1,
+      borderTopColor: colors.timerCardBorder,
+      paddingTop: spacing.md,
       gap: spacing.xs,
     },
-    title: {
-      ...typography.title,
-      fontSize: 26,
-      color: colors.text,
+    heroProgressRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
     },
-    subtitle: {
-      ...typography.body,
-      fontSize: 14,
+    heroProgressLabel: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.timerCardLabel,
+    },
+    heroProgressPct: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
+    },
+    heroProgressTrack: {
+      height: 5,
+      borderRadius: radii.pill,
+      backgroundColor: colors.timerCardBorder,
+      overflow: 'hidden',
+    },
+    heroProgressFill: {
+      height: '100%',
+      borderRadius: radii.pill,
+      backgroundColor: colors.timerCardAccent,
+    },
+    sectionHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: spacing.sm,
+      paddingHorizontal: spacing.xs,
+    },
+    sectionEyebrow: {
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
+      letterSpacing: 0.9,
       color: colors.textSecondary,
+    },
+    sectionMeta: {
+      ...typography.caption,
+      color: colors.textMuted,
     },
     errorBox: {
       marginBottom: spacing.md,
@@ -567,12 +853,16 @@ const createStyles = (colors: ThemeColors) =>
       padding: spacing.lg,
       marginBottom: spacing.lg,
     },
+    cardDivider: {
+      ...hairline.divider(colors),
+      marginVertical: spacing.lg,
+    },
     cardHeaderRow: {
       flexDirection: 'row',
-      alignItems: 'flex-start',
+      alignItems: 'center',
       justifyContent: 'space-between',
       gap: spacing.sm,
-      marginBottom: spacing.lg,
+      marginBottom: spacing.md,
     },
     compactHeaderRow: {
       marginBottom: spacing.xs,
@@ -581,25 +871,6 @@ const createStyles = (colors: ThemeColors) =>
       ...typography.heading,
       fontSize: 17,
       color: colors.text,
-    },
-    cardDateCaption: {
-      ...typography.caption,
-      color: colors.textMuted,
-      marginTop: 2,
-      fontWeight: '400',
-    },
-    savedPill: {
-      backgroundColor: colors.successSoft,
-      borderWidth: 1,
-      borderColor: colors.successBorder,
-      borderRadius: radii.pill,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: 3,
-    },
-    savedPillText: {
-      fontSize: 11,
-      fontWeight: '600',
-      color: colors.successText,
     },
     sectionLabel: {
       ...typography.label,
@@ -620,11 +891,38 @@ const createStyles = (colors: ThemeColors) =>
       color: colors.textMuted,
       fontWeight: '400',
     },
+    sleepPresetRow: {
+      flexDirection: 'row',
+      gap: spacing.xs,
+    },
+    sleepPresetChip: {
+      flex: 1,
+      minHeight: 36,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.background,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    sleepPresetChipActive: {
+      backgroundColor: colors.primarySoft,
+      borderColor: colors.primaryText,
+    },
+    sleepPresetText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.textSecondary,
+    },
+    sleepPresetTextActive: {
+      color: colors.primaryText,
+      fontWeight: '700',
+    },
     sleepStepperCard: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      backgroundColor: colors.surfaceMuted,
+      backgroundColor: colors.background,
       borderWidth: 1,
       borderColor: colors.border,
       borderRadius: radii.md,
@@ -636,8 +934,8 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.dangerSoft,
     },
     sleepStepBtn: {
-      minHeight: 44,
-      minWidth: 68,
+      minHeight: 42,
+      minWidth: 66,
       paddingHorizontal: spacing.md,
       borderRadius: radii.sm,
       backgroundColor: colors.surface,
@@ -647,8 +945,8 @@ const createStyles = (colors: ThemeColors) =>
       justifyContent: 'center',
     },
     sleepStepText: {
-      fontSize: 14,
-      fontWeight: '600',
+      fontSize: 13,
+      fontWeight: '700',
       color: colors.text,
     },
     sleepReadout: {
@@ -659,16 +957,16 @@ const createStyles = (colors: ThemeColors) =>
       gap: 6,
     },
     sleepInputValue: {
-      minWidth: 52,
+      minWidth: 48,
       textAlign: 'center',
-      fontSize: 28,
+      fontSize: 26,
       fontWeight: '700',
       color: colors.text,
       paddingVertical: 2,
     },
     sleepUnit: {
       ...typography.subheading,
-      fontSize: 15,
+      fontSize: 14,
       color: colors.textSecondary,
     },
     errorCaption: {
@@ -682,15 +980,15 @@ const createStyles = (colors: ThemeColors) =>
       borderLeftWidth: 3,
       borderLeftColor: colors.accent,
       borderRadius: radii.md,
-      padding: spacing.lg,
+      padding: spacing.md,
       marginBottom: spacing.xl,
       gap: spacing.sm,
     },
     adaptiveEyebrow: {
-      fontSize: 11,
+      fontSize: 10,
       fontWeight: '700',
       color: colors.accentText,
-      letterSpacing: 0.3,
+      letterSpacing: 0.8,
     },
     adaptivePromptText: {
       ...typography.subheading,
@@ -718,17 +1016,25 @@ const createStyles = (colors: ThemeColors) =>
       ...typography.label,
       color: colors.text,
     },
+    journalEncryptedPill: {
+      backgroundColor: colors.primarySoft,
+      borderWidth: 1,
+      borderColor: colors.primaryBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 2,
+    },
     journalEncryptedTag: {
-      ...typography.caption,
-      fontSize: 11,
+      fontSize: 10,
+      fontWeight: '700',
       color: colors.primaryText,
     },
     journalInput: {
-      minHeight: 112,
+      minHeight: 104,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
-      fontSize: 15,
-      lineHeight: 22,
+      fontSize: 14,
+      lineHeight: 21,
       color: colors.text,
     },
     journalFooter: {
@@ -757,7 +1063,9 @@ const createStyles = (colors: ThemeColors) =>
       borderRadius: radii.lg,
       padding: spacing.lg,
       borderWidth: 1,
+      borderLeftWidth: 3,
       borderColor: colors.primaryBorder,
+      borderLeftColor: colors.primary,
       marginBottom: spacing.lg,
       gap: spacing.xs,
     },
@@ -776,7 +1084,6 @@ const createStyles = (colors: ThemeColors) =>
       color: colors.textSecondary,
       fontWeight: '400',
       lineHeight: 18,
-      marginTop: spacing.xs,
       marginBottom: spacing.md,
     },
     chipRow: {
@@ -785,13 +1092,27 @@ const createStyles = (colors: ThemeColors) =>
     },
     insightChip: {
       flex: 1,
-      backgroundColor: colors.surfaceMuted,
+      backgroundColor: colors.background,
       borderWidth: 1,
       borderColor: colors.border,
       borderRadius: radii.md,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.md,
-      gap: 2,
+      gap: 4,
+    },
+    insightAccentPrimary: {
+      width: 22,
+      height: 3,
+      borderRadius: radii.pill,
+      backgroundColor: colors.primaryText,
+      marginBottom: 2,
+    },
+    insightAccentWarm: {
+      width: 22,
+      height: 3,
+      borderRadius: radii.pill,
+      backgroundColor: colors.accent,
+      marginBottom: 2,
     },
     insightValue: {
       fontSize: 22,
@@ -811,20 +1132,27 @@ const createStyles = (colors: ThemeColors) =>
       paddingHorizontal: spacing.sm,
       paddingVertical: 3,
     },
+    daysBadgeUnlocked: {
+      backgroundColor: colors.primarySoft,
+      borderColor: colors.primaryBorder,
+    },
     daysBadgeText: {
-      ...typography.caption,
+      fontSize: 11,
+      fontWeight: '600',
       color: colors.textSecondary,
+    },
+    daysBadgeTextUnlocked: {
+      color: colors.primaryText,
+      fontWeight: '700',
     },
     body: {
       ...typography.body,
-      fontSize: 14,
       color: colors.textSecondary,
       marginTop: spacing.xs,
       marginBottom: spacing.md,
     },
     muted: {
       ...typography.body,
-      fontSize: 14,
       color: colors.textSecondary,
     },
     reportButton: {
