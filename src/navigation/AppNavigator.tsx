@@ -31,8 +31,7 @@ function ProfileSettingsRoute() {
 }
 
 /**
- * Pure React Native geometric glyphs (no external icon-font runtime dependency)
- * wrapped in an active-pill indicator matching the Warm Stationery palette.
+ * Pure React Native study-tracker dock icons wrapped in an active capsule pill.
  */
 function TabPillIcon({
   kind,
@@ -57,21 +56,28 @@ function TabPillIcon({
       <View style={styles.glyphBox}>
         {kind === 'group' ? (
           <>
+            <View style={[styles.deskTileTL, { borderColor: color }]} />
             <View
               style={[
-                styles.peerHead,
-                { borderColor: color, backgroundColor: focused ? focusedBg : 'transparent' },
+                styles.deskTileTR,
+                {
+                  borderColor: color,
+                  backgroundColor: focused ? color : 'transparent',
+                },
               ]}
             />
-            <View style={[styles.peerBody, { borderColor: color }]} />
-            <View style={[styles.leadHead, { borderColor: color }]} />
-            <View style={[styles.leadBody, { borderColor: color }]} />
+            <View style={[styles.deskTileBL, { borderColor: color }]} />
+            <View style={[styles.deskTileBR, { borderColor: color }]} />
           </>
         ) : null}
 
         {kind === 'ai' ? (
-          <View style={[styles.aiFrame, { borderColor: color }]}>
-            <View style={[styles.aiSpark, { backgroundColor: color }]} />
+          <View style={styles.timerWrap}>
+            <View style={[styles.timerCrown, { backgroundColor: color }]} />
+            <View style={[styles.timerRing, { borderColor: color }]}>
+              <View style={[styles.timerHandV, { backgroundColor: color }]} />
+              <View style={[styles.timerHandH, { backgroundColor: color }]} />
+            </View>
           </View>
         ) : null}
 
@@ -80,7 +86,7 @@ function TabPillIcon({
             <View style={[styles.waveBar, styles.waveBarSm, { backgroundColor: color }]} />
             <View style={[styles.waveBar, styles.waveBarMd, { backgroundColor: color }]} />
             <View style={[styles.waveBar, styles.waveBarLg, { backgroundColor: color }]} />
-            <View style={[styles.waveBar, styles.waveBarSm, { backgroundColor: color }]} />
+            <View style={[styles.waveBar, styles.waveBarMd, { backgroundColor: color }]} />
           </View>
         ) : null}
 
@@ -104,7 +110,7 @@ export function AppNavigator() {
     borderTopWidth: 1,
     borderTopColor: colors.border,
     backgroundColor: colors.surface,
-    height: 60 + bottomInset,
+    height: 62 + bottomInset,
     paddingTop: spacing.sm,
     paddingBottom: bottomInset,
     elevation: 0,
@@ -141,7 +147,7 @@ export function AppNavigator() {
         name="GroupStudy"
         component={GroupStudyNavigator}
         options={{
-          title: 'Group Study',
+          title: 'Groups',
           tabBarIcon: ({ focused, color }) => (
             <TabPillIcon
               kind="group"
@@ -157,7 +163,7 @@ export function AppNavigator() {
         name="StudyAI"
         component={StudyAINavigator}
         options={{
-          title: 'Study AI',
+          title: 'Focus AI',
           tabBarIcon: ({ focused, color }) => (
             <TabPillIcon
               kind="ai"
@@ -173,7 +179,7 @@ export function AppNavigator() {
         name="Wellbeing"
         component={WellbeingNavigator}
         options={{
-          title: 'Wellbeing',
+          title: 'Insights',
           tabBarIcon: ({ focused, color }) => (
             <TabPillIcon
               kind="wellbeing"
@@ -207,7 +213,7 @@ export function AppNavigator() {
 
 const styles = StyleSheet.create({
   pill: {
-    width: 52,
+    width: 50,
     height: 28,
     borderRadius: radii.pill,
     borderWidth: 1,
@@ -216,88 +222,102 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   glyphBox: {
-    width: 20,
-    height: 20,
+    width: 18,
+    height: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  leadHead: {
+  deskTileTL: {
     position: 'absolute',
-    top: 3,
-    left: 3,
+    top: 1,
+    left: 1,
     width: 7,
     height: 7,
-    borderRadius: 3.5,
-    borderWidth: 1.75,
+    borderRadius: 2,
+    borderWidth: 1.6,
   },
-  leadBody: {
+  deskTileTR: {
     position: 'absolute',
-    bottom: 2,
-    left: 1,
-    width: 11,
-    height: 6,
-    borderTopLeftRadius: 6,
-    borderTopRightRadius: 6,
-    borderWidth: 1.75,
-    borderBottomWidth: 0,
-  },
-  peerHead: {
-    position: 'absolute',
-    top: 4,
-    right: 2,
-    width: 5.5,
-    height: 5.5,
-    borderRadius: 3,
-    borderWidth: 1.5,
-  },
-  peerBody: {
-    position: 'absolute',
-    bottom: 3,
+    top: 1,
     right: 1,
-    width: 8,
-    height: 5,
-    borderTopLeftRadius: 5,
-    borderTopRightRadius: 5,
-    borderWidth: 1.5,
-    borderBottomWidth: 0,
+    width: 7,
+    height: 7,
+    borderRadius: 2,
+    borderWidth: 1.6,
   },
-  aiFrame: {
-    width: 16,
-    height: 16,
-    borderRadius: 4,
-    borderWidth: 1.75,
+  deskTileBL: {
+    position: 'absolute',
+    bottom: 1,
+    left: 1,
+    width: 7,
+    height: 7,
+    borderRadius: 2,
+    borderWidth: 1.6,
+  },
+  deskTileBR: {
+    position: 'absolute',
+    bottom: 1,
+    right: 1,
+    width: 7,
+    height: 7,
+    borderRadius: 2,
+    borderWidth: 1.6,
+  },
+  timerWrap: {
     alignItems: 'center',
     justifyContent: 'center',
   },
-  aiSpark: {
+  timerCrown: {
     width: 6,
-    height: 6,
+    height: 2,
     borderRadius: 1,
-    transform: [{ rotate: '45deg' }],
+    marginBottom: 1,
+  },
+  timerRing: {
+    width: 15,
+    height: 15,
+    borderRadius: 7.5,
+    borderWidth: 1.7,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  timerHandV: {
+    position: 'absolute',
+    top: 2.5,
+    width: 1.6,
+    height: 4.5,
+    borderRadius: 1,
+  },
+  timerHandH: {
+    position: 'absolute',
+    right: 2.5,
+    width: 4,
+    height: 1.6,
+    borderRadius: 1,
   },
   waveRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-end',
     justifyContent: 'center',
     gap: 2.5,
-    height: 16,
+    height: 15,
   },
   waveBar: {
     width: 2.5,
     borderRadius: 1.5,
   },
   waveBarSm: {
-    height: 6,
+    height: 5,
   },
   waveBarMd: {
-    height: 11,
+    height: 10,
   },
   waveBarLg: {
     height: 15,
   },
   profileGlyph: {
-    width: 18,
-    height: 18,
+    width: 17,
+    height: 17,
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 1,
@@ -306,14 +326,14 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 3.5,
-    borderWidth: 1.75,
+    borderWidth: 1.7,
   },
   profileShoulders: {
     width: 14,
-    height: 7,
+    height: 6.5,
     borderTopLeftRadius: 7,
     borderTopRightRadius: 7,
-    borderWidth: 1.75,
+    borderWidth: 1.7,
     borderBottomWidth: 0,
   },
 });
