@@ -1,11 +1,13 @@
 import React, { useRef, useState } from 'react';
-import { StyleSheet, type TextInput, View } from 'react-native';
+import { StyleSheet, Text, type TextInput, View } from 'react-native';
 
 import { useIsOffline } from '@shared/api';
 import { redactErrorForUser, updatePasswordSchema } from '@shared/security';
 import {
   Button,
+  hairline,
   Input,
+  radii,
   Screen,
   spacing,
   StatusBanner,
@@ -33,6 +35,11 @@ export function UpdatePasswordScreen() {
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+
+  const hasMinLength = password.length >= 8;
+  const hasLetterAndNumber = /[A-Za-z]/.test(password) && /\d/.test(password);
+  const passwordsMatch =
+    confirmPassword.length > 0 && password === confirmPassword;
 
   const handleUpdate = async () => {
     if (submitting || isOffline) {
@@ -92,13 +99,14 @@ export function UpdatePasswordScreen() {
   return (
     <Screen>
       <AuthHeader
+        compactTop
         title="Set a new password"
-        subtitle="Choose a new password with letters and numbers before returning to your sessions."
+        subtitle="Choose a strong password with letters and numbers before returning to your studio."
       />
 
       {bannerError ? <StatusBanner message={bannerError} tone="error" /> : null}
 
-      <View style={styles.form}>
+      <View style={styles.formCard}>
         <Input
           label="New Password"
           value={password}
@@ -126,36 +134,121 @@ export function UpdatePasswordScreen() {
           onSubmitEditing={() => void handleUpdate()}
           placeholder="Re-enter your new password"
           error={fieldErrors.confirmPassword}
+          containerStyle={styles.confirmInput}
         />
 
-        <Button
-          label={
-            isOffline ? 'Offline · Reconnect to Update' : 'Update Password'
-          }
-          loading={submitting}
-          disabled={isOffline || signingOut}
-          onPress={() => void handleUpdate()}
-        />
+        {/* Real-time visual password checklist chips */}
+        <View style={styles.rulesRow}>
+          <View style={[styles.rulePill, hasMinLength && styles.rulePillMet]}>
+            <View style={[styles.ruleDot, hasMinLength && styles.ruleDotMet]} />
+            <Text
+              style={[styles.ruleText, hasMinLength && styles.ruleTextMet]}
+            >
+              8+ chars
+            </Text>
+          </View>
+          <View
+            style={[styles.rulePill, hasLetterAndNumber && styles.rulePillMet]}
+          >
+            <View
+              style={[styles.ruleDot, hasLetterAndNumber && styles.ruleDotMet]}
+            />
+            <Text
+              style={[
+                styles.ruleText,
+                hasLetterAndNumber && styles.ruleTextMet,
+              ]}
+            >
+              Letters &amp; numbers
+            </Text>
+          </View>
+          <View
+            style={[styles.rulePill, passwordsMatch && styles.rulePillMet]}
+          >
+            <View
+              style={[styles.ruleDot, passwordsMatch && styles.ruleDotMet]}
+            />
+            <Text
+              style={[styles.ruleText, passwordsMatch && styles.ruleTextMet]}
+            >
+              Matches
+            </Text>
+          </View>
+        </View>
 
-        <Button
-          label="Cancel & Sign Out"
-          variant="ghost"
-          loading={signingOut}
-          disabled={submitting}
-          onPress={() => void handleCancelAndSignOut()}
-          style={styles.cancelButton}
-        />
+        <View style={styles.actions}>
+          <Button
+            label={
+              isOffline ? 'Offline · Reconnect to Update' : 'Update Password'
+            }
+            loading={submitting}
+            disabled={isOffline || signingOut}
+            onPress={() => void handleUpdate()}
+          />
+
+          <Button
+            label="Cancel & Sign Out"
+            variant="secondary"
+            loading={signingOut}
+            disabled={submitting}
+            onPress={() => void handleCancelAndSignOut()}
+          />
+        </View>
       </View>
     </Screen>
   );
 }
 
-const createStyles = (_colors: ThemeColors) =>
+const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    form: {
-      gap: spacing.xs,
+    formCard: {
+      ...hairline.card(colors),
+      padding: spacing.lg,
+      marginBottom: spacing.md,
     },
-    cancelButton: {
-      marginTop: spacing.sm,
+    confirmInput: {
+      marginBottom: spacing.md,
+    },
+    rulesRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.xs,
+      marginBottom: spacing.lg,
+    },
+    rulePill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: colors.background,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 4,
+    },
+    rulePillMet: {
+      backgroundColor: colors.successSoft,
+      borderColor: colors.successBorder,
+    },
+    ruleDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: colors.textMuted,
+    },
+    ruleDotMet: {
+      backgroundColor: colors.successText,
+    },
+    ruleText: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.textMuted,
+    },
+    ruleTextMet: {
+      color: colors.successText,
+      fontWeight: '700',
+    },
+    actions: {
+      gap: spacing.sm,
     },
   });

@@ -13,6 +13,7 @@ import {
   hairline,
   Input,
   NicheSelector,
+  radii,
   Screen,
   spacing,
   StatusBanner,
@@ -152,7 +153,7 @@ export function SignUpScreen({ navigation }: Props) {
       <AuthHeader
         compactTop
         title="Create a studio account"
-        subtitle="Your email stays private to your account. Peers only see your display name, study niche, and avatar."
+        subtitle="Your email stays private. Peers only see your display name, study track, and avatar."
       />
 
       {banner ? (
@@ -161,34 +162,43 @@ export function SignUpScreen({ navigation }: Props) {
 
       {pendingConfirmationEmail ? (
         <View style={styles.pendingCard}>
+          <View style={styles.pendingBadge}>
+            <View style={styles.pendingDot} />
+            <Text style={styles.pendingBadgeText}>VERIFICATION SENT</Text>
+          </View>
+
+          <Text style={styles.pendingTitle}>Confirm your email address</Text>
           <Text style={styles.pendingText}>
-            Confirmation sent to {pendingConfirmationEmail}. Didn&apos;t receive
-            it yet? Check spam or sign in once verified.
+            We sent a link to{' '}
+            <Text style={styles.pendingEmail}>{pendingConfirmationEmail}</Text>.
+            Check your inbox or spam folder, then sign in once verified.
           </Text>
-          <Button
-            label="Resend Confirmation Email"
-            variant="secondary"
-            loading={resending}
-            disabled={isOffline}
-            onPress={() => void handleResendConfirmation()}
-            style={styles.resendButton}
-          />
-          <Button
-            label="Go to Sign In"
-            onPress={() => navigation.navigate('SignIn')}
-          />
-          <Button
-            label="Use a Different Email"
-            variant="ghost"
-            disabled={resending}
-            onPress={() => {
-              setPendingConfirmationEmail(null);
-              setBanner(null);
-            }}
-          />
+
+          <View style={styles.pendingActions}>
+            <Button
+              label="Go to Sign In"
+              onPress={() => navigation.navigate('SignIn')}
+            />
+            <Button
+              label="Resend Confirmation Email"
+              variant="secondary"
+              loading={resending}
+              disabled={isOffline}
+              onPress={() => void handleResendConfirmation()}
+            />
+            <Button
+              label="Use a Different Email"
+              variant="ghost"
+              disabled={resending}
+              onPress={() => {
+                setPendingConfirmationEmail(null);
+                setBanner(null);
+              }}
+            />
+          </View>
         </View>
       ) : (
-        <View style={styles.form}>
+        <View style={styles.formCard}>
           <Input
             label="Display Name"
             value={displayName}
@@ -230,7 +240,10 @@ export function SignUpScreen({ navigation }: Props) {
             labelActionLabel={showPassword ? 'Hide' : 'Show'}
             onLabelActionPress={() => setShowPassword((prev) => !prev)}
             error={fieldErrors.password}
+            containerStyle={styles.passwordField}
           />
+
+          <View style={styles.formDivider} />
 
           <NicheSelector
             value={studyNiche}
@@ -254,12 +267,12 @@ export function SignUpScreen({ navigation }: Props) {
         </View>
       )}
 
-      <View style={styles.footer}>
+      <View style={styles.footerCard}>
         <Text style={styles.footerText}>Already have an account?</Text>
         <Pressable
           accessibilityRole="button"
           disabled={submitting}
-          hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           onPress={() => navigation.navigate('SignIn')}
         >
           <Text style={styles.footerLink}>Sign In</Text>
@@ -271,29 +284,74 @@ export function SignUpScreen({ navigation }: Props) {
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    form: {
-      gap: spacing.xs,
+    formCard: {
+      ...hairline.card(colors),
+      padding: spacing.lg,
+      marginBottom: spacing.md,
+    },
+    passwordField: {
+      marginBottom: spacing.md,
+    },
+    formDivider: {
+      ...hairline.divider(colors),
+      marginBottom: spacing.lg,
     },
     pendingCard: {
       ...hairline.card(colors),
       padding: spacing.lg,
       marginBottom: spacing.md,
+      gap: spacing.sm,
+    },
+    pendingBadge: {
+      alignSelf: 'flex-start',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: colors.primarySoft,
+      borderWidth: 1,
+      borderColor: colors.primaryBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 3,
+    },
+    pendingDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: colors.primaryText,
+    },
+    pendingBadgeText: {
+      fontSize: 10,
+      fontWeight: '700',
+      letterSpacing: 0.7,
+      color: colors.primaryText,
+    },
+    pendingTitle: {
+      ...typography.heading,
+      color: colors.text,
     },
     pendingText: {
       ...typography.body,
-      fontSize: 14,
+      color: colors.textSecondary,
+      marginBottom: spacing.xs,
+    },
+    pendingEmail: {
+      fontWeight: '700',
       color: colors.text,
-      marginBottom: spacing.md,
     },
-    resendButton: {
-      marginBottom: spacing.sm,
+    pendingActions: {
+      gap: spacing.sm,
+      marginTop: spacing.xs,
     },
-    footer: {
+    footerCard: {
+      ...hairline.card(colors),
       flexDirection: 'row',
       justifyContent: 'center',
       alignItems: 'center',
       gap: spacing.xs,
-      marginTop: spacing.xl,
+      paddingVertical: spacing.md,
+      paddingHorizontal: spacing.lg,
+      marginBottom: spacing.md,
     },
     footerText: {
       ...typography.body,
@@ -303,6 +361,7 @@ const createStyles = (colors: ThemeColors) =>
     footerLink: {
       ...typography.label,
       fontSize: 14,
+      fontWeight: '700',
       color: colors.primaryText,
     },
   });

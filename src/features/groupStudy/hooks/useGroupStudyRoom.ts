@@ -106,17 +106,11 @@ export function useGroupStudyRoom(
   const [hasVotedOnCurrent, setHasVotedOnCurrent] = useState(false);
   const [chatMessages, setChatMessages] = useState<RoomChatMessage[]>([]);
 
-<<<<<<< HEAD
-  const validRoomId = isUuid(roomId);
-
-  const { data: roomDetails } = useQuery({
-=======
   const {
     data: roomDetails,
     isError: isRoomDetailsError,
     refetch: refetchRoomDetails,
   } = useQuery({
->>>>>>> 66acf41 (4th commit)
     queryKey: queryKeys.groupStudy.room(roomId),
     queryFn: () => fetchRoomDetails(roomId),
     enabled: validRoomId,
@@ -204,14 +198,8 @@ export function useGroupStudyRoom(
     return () => sub.remove();
   }, []);
 
-<<<<<<< HEAD
-  // Load any already-open anonymous vote on room join
-  useEffect(() => {
-    if (!validRoomId || !userId) {
-=======
   const refreshOpenVote = useCallback(async () => {
     if (!roomId || !userId) {
->>>>>>> 66acf41 (4th commit)
       return;
     }
     try {
@@ -462,11 +450,7 @@ export function useGroupStudyRoom(
     };
   }, [connectAttempt, roomId, userId, validRoomId]);
 
-<<<<<<< HEAD
-  // Private Supabase Realtime channel for room membership & anonymous vote-to-kick
-=======
   // Supabase Realtime channel for room membership, ended state, and vote refreshes
->>>>>>> 66acf41 (4th commit)
   useEffect(() => {
     if (!validRoomId || !userId) {
       return;
@@ -491,26 +475,6 @@ export function useGroupStudyRoom(
         void client.invalidateQueries({
           queryKey: queryKeys.groupStudy.roomMembers(roomId),
         });
-<<<<<<< HEAD
-
-        if (payload?.targetUserId === userId) {
-          void supabase
-            .from('room_bans')
-            .select('id')
-            .eq('room_id', roomId)
-            .eq('banned_user_id', userId)
-            .maybeSingle()
-            .then(({ data: ban }) => {
-              if (isMounted && ban) {
-                setKickedMessage(
-                  'You were removed from this study session by a majority vote.',
-                );
-                void roomRef.current?.disconnect();
-              }
-            });
-        }
-=======
->>>>>>> 66acf41 (4th commit)
       })
       .on('broadcast', { event: 'kick_vote_expired' }, () => {
         if (!isMounted) {

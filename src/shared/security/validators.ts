@@ -44,6 +44,10 @@ export const studyNicheSchema = z.enum(STUDY_NICHES, {
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+export function isValidUuid(value?: string | null): value is string {
+  return typeof value === 'string' && UUID_REGEX.test(value.trim());
+}
+
 export function isUuid(value?: string | null): value is string {
   return typeof value === 'string' && UUID_REGEX.test(value.trim());
 }
@@ -90,6 +94,7 @@ export const avatarUrlSchema = z
   .trim()
   .max(500, 'Avatar URL must be at most 500 characters')
   .url('Avatar URL must be a valid URL')
+  .refine((url) => isHttpsUrl(url), 'Avatar URL must use a valid HTTPS URL without embedded credentials')
   .refine(
     (url) => isHttpsUrl(url),
     'Avatar URL must use HTTPS with a public domain',
@@ -148,6 +153,25 @@ const HTML_TAG_REGEX = /<\/?[a-zA-Z!/?][^>]*>?/g;
 
 function isDevMode(): boolean {
   return typeof __DEV__ !== 'undefined' && __DEV__;
+}
+
+/**
+ * Verifies an external image or resource URL strictly uses HTTPS.
+ */
+export function isHttpsUrl(url?: string | null): url is string {
+  if (!url || url.trim().length > 500) {
+    return false;
+  }
+  try {
+    const parsed = new URL(url.trim());
+    return (
+      parsed.protocol === 'https:' &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**

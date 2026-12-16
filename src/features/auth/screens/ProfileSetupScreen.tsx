@@ -184,52 +184,76 @@ export function ProfileSetupScreen({
         <AuthHeader
           compactTop
           title="Set up your studio profile"
-          subtitle="Peers only see your display name, study niche, and avatar."
+          subtitle="Peers only see your display name, study track, and avatar."
         />
       ) : (
-        <View style={styles.settingsHeader}>
-          <Text style={styles.settingsTitle} accessibilityRole="header">
-            Profile & Privacy
-          </Text>
-          <Text style={styles.settingsSubtitle}>
-            Account preferences and public room identity.
-          </Text>
+        /* Obsidian Studio Profile Hero Card */
+        <View style={styles.heroCard}>
+          <View style={styles.heroTopRow}>
+            <View style={styles.heroTagPill}>
+              <View style={styles.heroLiveDot} />
+              <Text style={styles.heroTagText}>Studio Profile</Text>
+            </View>
+            <View style={styles.heroPrivacyPill}>
+              <Text style={styles.heroPrivacyText}>Email Private</Text>
+            </View>
+          </View>
+
+          <View style={styles.heroIdentityRow}>
+            <View style={styles.heroAvatarHalo}>
+              {safeStripAvatarUrl ? (
+                <Image
+                  source={{ uri: safeStripAvatarUrl }}
+                  style={styles.heroAvatarImage}
+                  resizeMode="cover"
+                  onError={() => setStripImageFailed(true)}
+                />
+              ) : (
+                <View style={styles.heroMonogramCircle}>
+                  <Text style={styles.heroMonogramText}>{avatarInitial}</Text>
+                </View>
+              )}
+            </View>
+
+            <View style={styles.heroIdentityMeta}>
+              <Text
+                style={styles.heroName}
+                accessibilityRole="header"
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {resolvedName}
+              </Text>
+              <Text style={styles.heroSubcopy}>
+                Account preferences & live room identity
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.heroBentoRow}>
+            <View style={styles.heroBentoItem}>
+              <Text style={styles.heroBentoLabel}>Track</Text>
+              <Text
+                style={styles.heroBentoAccent}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {studyNiche ?? 'Unset'}
+              </Text>
+            </View>
+            <View style={styles.heroBentoDivider} />
+            <View style={styles.heroBentoItem}>
+              <Text style={styles.heroBentoLabel}>Wellbeing</Text>
+              <Text style={styles.heroBentoValue}>Encrypted</Text>
+            </View>
+            <View style={styles.heroBentoDivider} />
+            <View style={styles.heroBentoItem}>
+              <Text style={styles.heroBentoLabel}>Visibility</Text>
+              <Text style={styles.heroBentoValue}>Room Peers</Text>
+            </View>
+          </View>
         </View>
       )}
-
-      {!isOnboarding ? (
-        <View style={styles.identityStrip}>
-          {safeStripAvatarUrl ? (
-            <Image
-              source={{ uri: safeStripAvatarUrl }}
-              style={styles.stripAvatarImage}
-              resizeMode="cover"
-              onError={() => setStripImageFailed(true)}
-            />
-          ) : (
-            <View style={styles.monogramCircle}>
-              <Text style={styles.monogramText}>{avatarInitial}</Text>
-            </View>
-          )}
-          <View style={styles.identityMeta}>
-            <Text
-              style={styles.identityName}
-              numberOfLines={1}
-              ellipsizeMode="tail"
-            >
-              {resolvedName}
-            </Text>
-            <Text style={styles.identityNote}>
-              Public profile · Email kept private
-            </Text>
-          </View>
-          {studyNiche ? (
-            <View style={styles.nichePill}>
-              <Text style={styles.nichePillText}>{studyNiche}</Text>
-            </View>
-          ) : null}
-        </View>
-      ) : null}
 
       {isProfileError ? (
         <View style={styles.errorBox}>
@@ -250,14 +274,16 @@ export function ProfileSetupScreen({
         <StatusBanner message={banner.message} tone={banner.tone} />
       ) : null}
 
-      <Text style={styles.sectionHeading}>Public Identity</Text>
+      <Text style={styles.sectionEyebrow}>PUBLIC IDENTITY</Text>
       <View style={styles.groupCard}>
         <View style={styles.groupSection}>
           <ProfilePhotoPicker
             avatarUrl={currentAvatarUrl}
             displayName={displayName}
             isUploading={photoBusy}
-            disabled={!userId || updateProfile.isPending || signingOut || isOffline}
+            disabled={
+              !userId || updateProfile.isPending || signingOut || isOffline
+            }
             onBeforeAction={() => setBanner(null)}
             onSelectPhoto={async ({ fileUri, mimeType }) => {
               await uploadAvatar.mutateAsync({ fileUri, mimeType });
@@ -288,7 +314,7 @@ export function ProfileSetupScreen({
         </View>
       </View>
 
-      <Text style={styles.sectionHeading}>Study Niche</Text>
+      <Text style={styles.sectionEyebrow}>STUDY TRACK</Text>
       <View style={styles.groupCard}>
         <View style={styles.nicheIntroRow}>
           <Text style={styles.rowTitle}>Peer Matchmaking Track</Text>
@@ -308,23 +334,25 @@ export function ProfileSetupScreen({
         </View>
       </View>
 
-      <Text style={styles.sectionHeading}>Studio Appearance</Text>
+      <Text style={styles.sectionEyebrow}>STUDIO APPEARANCE</Text>
       <View style={[styles.groupCard, styles.groupSection]}>
         <ThemeToggleBar embedded />
       </View>
 
       {!isOnboarding ? (
         <>
-          <Text style={styles.sectionHeading}>Privacy & Data</Text>
+          <Text style={styles.sectionEyebrow}>PRIVACY & DATA</Text>
           <View style={styles.groupCard}>
             <View style={styles.settingsRow}>
               <View style={styles.rowCopy}>
                 <Text style={styles.rowTitle}>Public profile fields</Text>
                 <Text style={styles.rowSubtitle}>
-                  Display name, study niche, and profile photo
+                  Display name, study track, and profile photo
                 </Text>
               </View>
-              <Text style={styles.rowValue}>Room Peers</Text>
+              <View style={styles.mutedPill}>
+                <Text style={styles.mutedPillText}>Room Peers</Text>
+              </View>
             </View>
 
             <View style={styles.hairline} />
@@ -386,88 +414,147 @@ export function ProfileSetupScreen({
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    settingsHeader: {
-      marginTop: spacing.xs,
-      marginBottom: spacing.lg,
-    },
-    settingsTitle: {
-      ...typography.title,
-      color: colors.text,
-      marginBottom: spacing.xs,
-    },
-    settingsSubtitle: {
-      ...typography.body,
-      fontSize: 14,
-      color: colors.textSecondary,
-    },
-    identityStrip: {
-      ...hairline.card(colors),
-      flexDirection: 'row',
-      alignItems: 'center',
+    heroCard: {
+      backgroundColor: colors.timerCard,
+      borderWidth: 1,
+      borderColor: colors.timerCardBorder,
+      borderRadius: 22,
       padding: spacing.lg,
-      marginBottom: spacing.xl,
+      marginBottom: spacing.lg,
       gap: spacing.md,
     },
-    monogramCircle: {
-      width: 48,
-      height: 48,
-      borderRadius: 24,
-      backgroundColor: colors.primarySoft,
+    heroTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+    },
+    heroTagPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: colors.videoTileStatusBg,
       borderWidth: 1,
-      borderColor: colors.primaryBorder,
+      borderColor: colors.videoTileStatusBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 5,
+    },
+    heroLiveDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+      backgroundColor: colors.timerCardAccent,
+    },
+    heroTagText: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.timerCardText,
+    },
+    heroPrivacyPill: {
+      backgroundColor: colors.videoTileSageBg,
+      borderWidth: 1,
+      borderColor: colors.videoTileSageBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 5,
+    },
+    heroPrivacyText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
+    },
+    heroIdentityRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+    },
+    heroAvatarHalo: {
+      padding: 3,
+      borderRadius: 32,
+      borderWidth: 1.5,
+      borderColor: colors.videoTileSageBorder,
+      backgroundColor: colors.videoTileSageBg,
+    },
+    heroMonogramCircle: {
+      width: 52,
+      height: 52,
+      borderRadius: 26,
+      backgroundColor: colors.videoTileAvatarBg,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    stripAvatarImage: {
-      width: 48,
-      height: 48,
-      borderRadius: 24,
-      backgroundColor: colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: colors.border,
+    heroAvatarImage: {
+      width: 52,
+      height: 52,
+      borderRadius: 26,
+      backgroundColor: colors.videoTileAvatarBg,
     },
-    monogramText: {
-      fontSize: 18,
+    heroMonogramText: {
+      fontSize: 20,
       fontWeight: '700',
-      color: colors.primaryText,
+      color: colors.timerCardAccent,
     },
-    identityMeta: {
+    heroIdentityMeta: {
       flex: 1,
       gap: 2,
     },
-    identityName: {
-      ...typography.subheading,
-      color: colors.text,
+    heroName: {
+      ...typography.title,
+      fontSize: 21,
+      lineHeight: 26,
+      color: colors.timerCardText,
     },
-    identityNote: {
-      ...typography.caption,
+    heroSubcopy: {
+      fontSize: 12.5,
+      lineHeight: 18,
+      color: colors.timerCardLabel,
+    },
+    heroBentoRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderTopWidth: 1,
+      borderTopColor: colors.timerCardBorder,
+      paddingTop: spacing.md,
+    },
+    heroBentoItem: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 2,
+      paddingHorizontal: 4,
+    },
+    heroBentoDivider: {
+      width: 1,
+      height: 26,
+      backgroundColor: colors.timerCardBorder,
+    },
+    heroBentoLabel: {
+      fontSize: 11,
+      fontWeight: '500',
+      color: colors.timerCardLabel,
+    },
+    heroBentoValue: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.timerCardText,
+    },
+    heroBentoAccent: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
+    },
+    sectionEyebrow: {
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
+      letterSpacing: 0.9,
       color: colors.textSecondary,
-      fontWeight: '400',
-    },
-    nichePill: {
-      backgroundColor: colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: radii.pill,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
-    },
-    nichePillText: {
-      ...typography.caption,
-      fontWeight: '600',
-      color: colors.text,
-    },
-    sectionHeading: {
-      ...typography.caption,
-      fontWeight: '600',
-      color: colors.textSecondary,
-      letterSpacing: 0.4,
       marginBottom: spacing.sm,
-      marginLeft: spacing.xs,
+      paddingHorizontal: spacing.xs,
     },
     groupCard: {
       ...hairline.card(colors),
-      marginBottom: spacing.xl,
+      marginBottom: spacing.lg,
       overflow: 'hidden',
     },
     groupSection: {
@@ -509,8 +596,17 @@ const createStyles = (colors: ThemeColors) =>
       color: colors.textSecondary,
       fontWeight: '400',
     },
-    rowValue: {
-      ...typography.caption,
+    mutedPill: {
+      backgroundColor: colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 3,
+    },
+    mutedPillText: {
+      fontSize: 11,
+      fontWeight: '600',
       color: colors.textSecondary,
     },
     statusPill: {
@@ -519,11 +615,11 @@ const createStyles = (colors: ThemeColors) =>
       borderColor: colors.primaryBorder,
       borderRadius: radii.pill,
       paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.xs,
+      paddingVertical: 3,
     },
     statusPillText: {
-      ...typography.caption,
-      fontWeight: '600',
+      fontSize: 11,
+      fontWeight: '700',
       color: colors.primaryText,
     },
     errorBox: {

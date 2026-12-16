@@ -19,7 +19,7 @@ interface WellbeingTrendChartProps {
   daysLogged?: number;
 }
 
-const CHART_HEIGHT = 104;
+const CHART_HEIGHT = 112;
 const REQUIRED_DAYS_FOR_SCREENING = 7;
 
 function clampMetric(value: unknown): number {
@@ -31,8 +31,8 @@ function clampMetric(value: unknown): number {
 }
 
 /**
- * Publication-grade 14-day Mood vs Stress visualization with baseline gridlines,
- * harmonious stationery bar tones, legend pills, and screening unlock progress.
+ * Clean 14-day Mood vs Stress bar analytics card with summary telemetry,
+ * reference gridlines, and 7-day screening unlock progress.
  */
 export const WellbeingTrendChart = React.memo(function WellbeingTrendChart({
   logs,
@@ -50,11 +50,11 @@ export const WellbeingTrendChart = React.memo(function WellbeingTrendChart({
     .slice(-14);
 
   const effectiveDays = Math.max(ordered.length, daysLogged ?? ordered.length);
-  const progressFraction = Math.min(
-    1,
-    effectiveDays / REQUIRED_DAYS_FOR_SCREENING,
+  const progressPct = Math.min(
+    100,
+    Math.round((effectiveDays / REQUIRED_DAYS_FOR_SCREENING) * 100),
   );
-  const unlockWidth = `${Math.round(progressFraction * 100)}%` as const;
+  const unlockWidth = `${progressPct}%` as const;
 
   const avgMood =
     ordered.length > 0
@@ -77,16 +77,10 @@ export const WellbeingTrendChart = React.memo(function WellbeingTrendChart({
     <View style={styles.container}>
       <View style={styles.headerRow}>
         <View style={styles.titleBlock}>
-          <Text style={styles.title}>14-Day Mood vs Stress</Text>
-          {avgMood && avgStress ? (
-            <Text style={[styles.averagesText, tabularNums]}>
-              Avg Mood {avgMood} · Avg Stress {avgStress}
-            </Text>
-          ) : (
-            <Text style={styles.averagesText}>
-              Daily emotional balance overview
-            </Text>
-          )}
+          <Text style={styles.title}>Mood vs Stress</Text>
+          <Text style={styles.averagesText}>
+            Rolling 14-day balance overview
+          </Text>
         </View>
 
         <View style={styles.legendRow}>
@@ -102,6 +96,31 @@ export const WellbeingTrendChart = React.memo(function WellbeingTrendChart({
           </View>
         </View>
       </View>
+
+      {avgMood && avgStress ? (
+        <View style={styles.summaryStrip}>
+          <View style={styles.summaryCell}>
+            <Text style={styles.summaryLabel}>Avg Mood</Text>
+            <Text style={[styles.summaryValuePrimary, tabularNums]}>
+              {avgMood}/5
+            </Text>
+          </View>
+          <View style={styles.summaryDivider} />
+          <View style={styles.summaryCell}>
+            <Text style={styles.summaryLabel}>Avg Stress</Text>
+            <Text style={[styles.summaryValueWarm, tabularNums]}>
+              {avgStress}/5
+            </Text>
+          </View>
+          <View style={styles.summaryDivider} />
+          <View style={styles.summaryCell}>
+            <Text style={styles.summaryLabel}>Window</Text>
+            <Text style={[styles.summaryValue, tabularNums]}>
+              {ordered.length}d
+            </Text>
+          </View>
+        </View>
+      ) : null}
 
       {ordered.length === 0 ? (
         <View style={styles.emptyChartBox}>
@@ -141,10 +160,11 @@ export const WellbeingTrendChart = React.memo(function WellbeingTrendChart({
                   10,
                   Math.round((stress / 5) * CHART_HEIGHT),
                 );
+                const isLatest = idx === ordered.length - 1;
                 const showDate =
                   ordered.length <= 7 ||
                   idx === 0 ||
-                  idx === ordered.length - 1 ||
+                  isLatest ||
                   idx % 2 === 0;
 
                 return (
@@ -163,7 +183,11 @@ export const WellbeingTrendChart = React.memo(function WellbeingTrendChart({
                       />
                     </View>
                     <Text
-                      style={[styles.dayLabel, tabularNums]}
+                      style={[
+                        styles.dayLabel,
+                        tabularNums,
+                        isLatest && styles.dayLabelLatest,
+                      ]}
                       numberOfLines={1}
                       ellipsizeMode="tail"
                     >
@@ -181,9 +205,10 @@ export const WellbeingTrendChart = React.memo(function WellbeingTrendChart({
         <View style={styles.unlockBox}>
           <View style={styles.unlockRow}>
             <Text style={[styles.unlockText, tabularNums]}>
-              {effectiveDays} of {REQUIRED_DAYS_FOR_SCREENING} days logged to
-              unlock screening
+              {effectiveDays} of {REQUIRED_DAYS_FOR_SCREENING} days to unlock
+              screening
             </Text>
+            <Text style={[styles.unlockPct, tabularNums]}>{progressPct}%</Text>
           </View>
           <View style={styles.unlockTrack}>
             <View style={[styles.unlockFill, { width: unlockWidth }]} />
@@ -247,12 +272,12 @@ const createStyles = (colors: ThemeColors) =>
     },
     moodPillText: {
       fontSize: 11,
-      fontWeight: '600',
+      fontWeight: '700',
       color: colors.primaryText,
     },
     stressPillText: {
       fontSize: 11,
-      fontWeight: '600',
+      fontWeight: '700',
       color: colors.accentText,
     },
     dot: {
@@ -260,10 +285,50 @@ const createStyles = (colors: ThemeColors) =>
       height: 7,
       borderRadius: 3.5,
     },
+    summaryStrip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.background,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      paddingVertical: spacing.sm,
+    },
+    summaryCell: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 2,
+    },
+    summaryDivider: {
+      width: 1,
+      height: 24,
+      backgroundColor: colors.border,
+    },
+    summaryLabel: {
+      fontSize: 10,
+      fontWeight: '600',
+      color: colors.textMuted,
+    },
+    summaryValue: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    summaryValuePrimary: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.primaryText,
+    },
+    summaryValueWarm: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.accentText,
+    },
     plotShell: {
       flexDirection: 'row',
       alignItems: 'stretch',
       gap: spacing.sm,
+      paddingTop: spacing.xs,
     },
     yAxis: {
       height: CHART_HEIGHT,
@@ -273,7 +338,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     axisTick: {
       fontSize: 10,
-      fontWeight: '500',
+      fontWeight: '600',
       color: colors.textMuted,
     },
     barsStage: {
@@ -291,7 +356,7 @@ const createStyles = (colors: ThemeColors) =>
     gridLine: {
       height: 1,
       backgroundColor: colors.border,
-      opacity: 0.7,
+      opacity: 0.65,
     },
     baselineLine: {
       height: 1,
@@ -301,7 +366,7 @@ const createStyles = (colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'flex-end',
       justifyContent: 'space-between',
-      gap: 3,
+      gap: 4,
     },
     barGroup: {
       flex: 1,
@@ -310,19 +375,19 @@ const createStyles = (colors: ThemeColors) =>
     barsPair: {
       flexDirection: 'row',
       alignItems: 'flex-end',
-      gap: 2,
+      gap: 2.5,
       height: CHART_HEIGHT,
     },
     moodBar: {
-      width: 6,
-      borderTopLeftRadius: 3,
-      borderTopRightRadius: 3,
+      width: 7,
+      borderTopLeftRadius: 4,
+      borderTopRightRadius: 4,
       backgroundColor: colors.primaryText,
     },
     stressBar: {
-      width: 6,
-      borderTopLeftRadius: 3,
-      borderTopRightRadius: 3,
+      width: 7,
+      borderTopLeftRadius: 4,
+      borderTopRightRadius: 4,
       backgroundColor: colors.accent,
     },
     dayLabel: {
@@ -331,6 +396,10 @@ const createStyles = (colors: ThemeColors) =>
       minHeight: 14,
       color: colors.textMuted,
       fontWeight: '500',
+    },
+    dayLabelLatest: {
+      color: colors.text,
+      fontWeight: '700',
     },
     emptyChartBox: {
       backgroundColor: colors.background,
@@ -361,7 +430,7 @@ const createStyles = (colors: ThemeColors) =>
       fontWeight: '400',
     },
     unlockBox: {
-      backgroundColor: colors.surfaceMuted,
+      backgroundColor: colors.background,
       borderRadius: radii.md,
       borderWidth: 1,
       borderColor: colors.border,
@@ -372,20 +441,26 @@ const createStyles = (colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      gap: spacing.sm,
     },
     unlockText: {
       ...typography.caption,
       color: colors.textSecondary,
     },
+    unlockPct: {
+      ...typography.caption,
+      fontWeight: '700',
+      color: colors.primaryText,
+    },
     unlockTrack: {
-      height: 5,
+      height: 6,
       borderRadius: radii.pill,
-      backgroundColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
       overflow: 'hidden',
     },
     unlockFill: {
       height: '100%',
       borderRadius: radii.pill,
-      backgroundColor: colors.primary,
+      backgroundColor: colors.primaryText,
     },
   });

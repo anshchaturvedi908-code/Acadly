@@ -1,16 +1,18 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useIsOffline } from '@shared/api';
 import { forgotPasswordSchema, redactErrorForUser } from '@shared/security';
 import {
   Button,
+  hairline,
   Input,
   Screen,
   spacing,
   StatusBanner,
   type ThemeColors,
+  typography,
   useThemeStyles,
 } from '@shared/ui';
 
@@ -75,7 +77,8 @@ export function ForgotPasswordScreen({ navigation }: Props) {
   return (
     <Screen>
       <AuthHeader
-        title="Reset password"
+        compactTop
+        title="Reset your password"
         subtitle="Enter your account email and we will send a secure deep-link to set a new password."
       />
 
@@ -83,9 +86,9 @@ export function ForgotPasswordScreen({ navigation }: Props) {
         <StatusBanner message={banner.message} tone={banner.tone} />
       ) : null}
 
-      <View style={styles.form}>
+      <View style={styles.formCard}>
         <Input
-          label="Email"
+          label="Account Email"
           value={email}
           onChangeText={setEmail}
           autoCapitalize="none"
@@ -95,6 +98,7 @@ export function ForgotPasswordScreen({ navigation }: Props) {
           returnKeyType="send"
           onSubmitEditing={() => void handleReset()}
           placeholder="you@example.com"
+          helperText="Check your inbox and spam folder after requesting the link."
           error={emailError}
         />
 
@@ -106,25 +110,49 @@ export function ForgotPasswordScreen({ navigation }: Props) {
           disabled={isOffline}
           onPress={() => void handleReset()}
         />
+      </View>
 
-        <Button
-          label="Back to Sign In"
-          variant="ghost"
+      <View style={styles.footerCard}>
+        <Text style={styles.footerText}>Remembered your password?</Text>
+        <Pressable
+          accessibilityRole="button"
           disabled={submitting}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           onPress={() => navigation.navigate('SignIn')}
-          style={styles.backButton}
-        />
+        >
+          <Text style={styles.footerLink}>Back to Sign In</Text>
+        </Pressable>
       </View>
     </Screen>
   );
 }
 
-const createStyles = (_colors: ThemeColors) =>
+const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    form: {
-      gap: spacing.xs,
+    formCard: {
+      ...hairline.card(colors),
+      padding: spacing.lg,
+      marginBottom: spacing.md,
     },
-    backButton: {
-      marginTop: spacing.sm,
+    footerCard: {
+      ...hairline.card(colors),
+      flexDirection: 'row',
+      justifyContent: 'center',
+      alignItems: 'center',
+      gap: spacing.xs,
+      paddingVertical: spacing.md,
+      paddingHorizontal: spacing.lg,
+      marginBottom: spacing.md,
+    },
+    footerText: {
+      ...typography.body,
+      fontSize: 14,
+      color: colors.textSecondary,
+    },
+    footerLink: {
+      ...typography.label,
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.primaryText,
     },
   });

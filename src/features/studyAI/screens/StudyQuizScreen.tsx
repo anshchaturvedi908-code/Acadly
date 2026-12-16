@@ -246,21 +246,23 @@ export function StudyQuizScreen({ route, navigation }: Props) {
     return (
       <Screen>
         <View style={styles.loadingWrap}>
-          <SkeletonBox width={110} height={16} borderRadius={radii.pill} />
-          <SkeletonBox width="75%" height={26} borderRadius={radii.sm} />
-          <SkeletonBox width="100%" height={6} borderRadius={radii.pill} />
+          <SkeletonBox width="100%" height={92} borderRadius={radii.lg} />
           <View style={styles.card}>
             <SkeletonBox width="42%" height={14} borderRadius={radii.sm} />
             <SkeletonBox width="95%" height={22} borderRadius={radii.sm} />
-            <SkeletonBox width="100%" height={56} borderRadius={radii.md} />
-            <SkeletonBox width="100%" height={56} borderRadius={radii.md} />
-            <SkeletonBox width="100%" height={56} borderRadius={radii.md} />
-            <SkeletonBox width="100%" height={56} borderRadius={radii.md} />
+            <SkeletonBox width="100%" height={54} borderRadius={radii.md} />
+            <SkeletonBox width="100%" height={54} borderRadius={radii.md} />
+            <SkeletonBox width="100%" height={54} borderRadius={radii.md} />
+            <SkeletonBox width="100%" height={54} borderRadius={radii.md} />
           </View>
           <Text style={styles.loadingCaption}>
             Synthesizing 10 comprehension questions from your session...
           </Text>
-          <Button label="Back to Study AI" variant="ghost" onPress={goBackToSetup} />
+          <Button
+            label="Back to Study AI"
+            variant="ghost"
+            onPress={goBackToSetup}
+          />
         </View>
       </Screen>
     );
@@ -294,6 +296,7 @@ export function StudyQuizScreen({ route, navigation }: Props) {
     const numericScore = completedScore ?? 0;
     const scorePct =
       resultTotal > 0 ? Math.round((numericScore / resultTotal) * 100) : 0;
+    const reviewCount = Math.max(0, resultTotal - numericScore);
 
     const allExpanded =
       completedResults.length > 0 &&
@@ -310,169 +313,199 @@ export function StudyQuizScreen({ route, navigation }: Props) {
     return (
       <>
         <Screen>
-          <View style={styles.headerRow}>
-          <View style={styles.headerCopy}>
-            <Text style={styles.title} accessibilityRole="header">
-              Quiz Summary
-            </Text>
-            <Text style={styles.subtitle}>
-              Session comprehension check saved to your history.
-            </Text>
-          </View>
-          <Button label="Done" variant="ghost" onPress={goBackToSetup} />
-        </View>
+          {/* Obsidian Hero Quiz Summary Card */}
+          <View style={styles.heroCard}>
+            <View style={styles.heroTopRow}>
+              <View style={styles.heroTagPill}>
+                <View style={styles.heroLiveDot} />
+                <Text style={styles.heroTagText}>Quiz Complete</Text>
+              </View>
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel="Done"
+                onPress={goBackToSetup}
+                scaleTo={0.95}
+                style={styles.heroDonePill}
+              >
+                <Text style={styles.heroDoneText}>Done</Text>
+              </PressableScale>
+            </View>
 
-        <View style={styles.scoreSummaryCard}>
-          <View style={styles.scoreTopRow}>
-            <View>
-              <Text style={styles.scoreEyebrow}>Final Score</Text>
+            <View style={styles.scoreCenterBlock}>
+              <Text style={styles.scoreEyebrow} accessibilityRole="header">
+                COMPREHENSION SCORE
+              </Text>
               <Text style={[styles.scoreHero, tabularNums]}>
                 {numericScore}{' '}
                 <Text style={styles.scoreDenom}>/ {resultTotal}</Text>
               </Text>
+              <Text style={styles.summaryVerdict}>
+                {scorePct >= 80
+                  ? 'Strong mastery across your covered material.'
+                  : scorePct >= 50
+                    ? 'Solid foundation — revisit the flagged topics below.'
+                    : 'Target the weak concepts below in your next focus sprint.'}
+              </Text>
             </View>
-            <View style={styles.pctBadge}>
-              <Text style={[styles.pctBadgeText, tabularNums]}>{scorePct}%</Text>
-            </View>
-          </View>
 
-          <Text style={styles.summaryVerdict}>
-            {scorePct >= 80
-              ? 'Strong mastery across your covered material.'
-              : scorePct >= 50
-                ? 'Solid foundation — revisit the flagged topics below.'
-                : 'Target the weak concepts below in your next focus sprint.'}
-          </Text>
-
-          {completedWeakAreas.length > 0 ? (
-            <View style={styles.weakSection}>
-              <Text style={styles.weakHeading}>Weak Areas to Review</Text>
-              <View style={styles.weakChipRow}>
-                {completedWeakAreas.map((area) => (
-                  <View key={area} style={styles.weakPill}>
-                    <Text style={styles.weakPillText}>{area}</Text>
-                  </View>
-                ))}
+            <View style={styles.heroBentoRow}>
+              <View style={styles.heroBentoItem}>
+                <Text style={styles.heroBentoLabel}>Accuracy</Text>
+                <Text style={[styles.heroBentoAccent, tabularNums]}>
+                  {scorePct}%
+                </Text>
+              </View>
+              <View style={styles.heroBentoDivider} />
+              <View style={styles.heroBentoItem}>
+                <Text style={styles.heroBentoLabel}>Correct</Text>
+                <Text style={[styles.heroBentoValue, tabularNums]}>
+                  {numericScore}
+                </Text>
+              </View>
+              <View style={styles.heroBentoDivider} />
+              <View style={styles.heroBentoItem}>
+                <Text style={styles.heroBentoLabel}>To Review</Text>
+                <Text
+                  style={[
+                    styles.heroBentoValue,
+                    tabularNums,
+                    reviewCount > 0 && styles.heroBentoWarm,
+                  ]}
+                >
+                  {reviewCount}
+                </Text>
               </View>
             </View>
-          ) : (
-            <View style={styles.masteryPill}>
-              <Text style={styles.masteryPillText}>
-                All covered concepts passed cleanly
-              </Text>
-            </View>
-          )}
 
-          <Button
-            label="Ask AI Tutor About This Session"
-            variant="secondary"
-            onPress={tutor.openTutor}
-          />
-        </View>
+            {completedWeakAreas.length > 0 ? (
+              <View style={styles.weakSection}>
+                <Text style={styles.weakHeading}>FOCUS AREAS TO REVIEW</Text>
+                <View style={styles.weakChipRow}>
+                  {completedWeakAreas.map((area) => (
+                    <View key={area} style={styles.weakPill}>
+                      <Text style={styles.weakPillText}>{area}</Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ) : (
+              <View style={styles.masteryPill}>
+                <Text style={styles.masteryPillText}>
+                  All covered concepts passed cleanly
+                </Text>
+              </View>
+            )}
 
-        <View style={styles.reviewHeaderRow}>
-          <Text style={styles.reviewHeading}>Question Breakdown</Text>
-          {completedResults.length > 0 ? (
-            <PressableScale
-              accessibilityLabel={
-                allExpanded ? 'Collapse all questions' : 'Expand all questions'
-              }
-              hitSlop={8}
-              onPress={toggleExpandAll}
-              style={styles.expandAllBtn}
-            >
-              <Text style={styles.expandAllText}>
-                {allExpanded ? 'Collapse All' : 'Expand All'}
-              </Text>
-            </PressableScale>
-          ) : null}
-        </View>
+            <Button
+              label="Ask AI Tutor About This Session"
+              onPress={tutor.openTutor}
+            />
+          </View>
 
-        {completedResults.map((item, idx) => {
-          const isExpanded = Boolean(expandedReviewIds[item.questionId]);
-          return (
-            <View
-              key={item.questionId}
-              style={[
-                styles.reviewCard,
-                item.isCorrect ? styles.reviewCardPass : styles.reviewCardFlag,
-              ]}
-            >
+          <View style={styles.reviewHeaderRow}>
+            <Text style={styles.reviewEyebrow}>QUESTION BREAKDOWN</Text>
+            {completedResults.length > 0 ? (
               <PressableScale
-                accessibilityRole="button"
-                accessibilityLabel={`Question ${idx + 1}, ${item.isCorrect ? 'Correct' : 'Needs Review'}`}
-                accessibilityState={{ expanded: isExpanded }}
-                onPress={() =>
-                  setExpandedReviewIds((prev) => ({
-                    ...prev,
-                    [item.questionId]: !isExpanded,
-                  }))
+                accessibilityLabel={
+                  allExpanded ? 'Collapse all questions' : 'Expand all questions'
                 }
-                scaleTo={0.99}
-                style={styles.reviewCardTop}
+                hitSlop={8}
+                onPress={toggleExpandAll}
+                style={styles.expandAllChip}
               >
-                <View style={styles.reviewBadgesRow}>
-                  <Text style={[styles.reviewNumber, tabularNums]}>
-                    Q{idx + 1} · {formatStudyPlainText(item.topicTag)}
-                  </Text>
-                  <View
-                    style={[
-                      styles.resultChip,
-                      item.isCorrect
-                        ? styles.resultChipPass
-                        : styles.resultChipFlag,
-                    ]}
-                  >
-                    <Text
+                <Text style={styles.expandAllText}>
+                  {allExpanded ? 'Collapse All' : 'Expand All'}
+                </Text>
+              </PressableScale>
+            ) : null}
+          </View>
+
+          {completedResults.map((item, idx) => {
+            const isExpanded = Boolean(expandedReviewIds[item.questionId]);
+            return (
+              <View
+                key={item.questionId}
+                style={[
+                  styles.reviewCard,
+                  item.isCorrect ? styles.reviewCardPass : styles.reviewCardFlag,
+                ]}
+              >
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel={`Question ${idx + 1}, ${item.isCorrect ? 'Correct' : 'Needs Review'}`}
+                  accessibilityState={{ expanded: isExpanded }}
+                  onPress={() =>
+                    setExpandedReviewIds((prev) => ({
+                      ...prev,
+                      [item.questionId]: !isExpanded,
+                    }))
+                  }
+                  scaleTo={0.99}
+                  style={styles.reviewCardTop}
+                >
+                  <View style={styles.reviewBadgesRow}>
+                    <Text style={[styles.reviewNumber, tabularNums]}>
+                      Q{idx + 1} · {formatStudyPlainText(item.topicTag)}
+                    </Text>
+                    <View
                       style={[
-                        styles.resultChipText,
+                        styles.resultChip,
                         item.isCorrect
-                          ? styles.resultChipTextPass
-                          : styles.resultChipTextFlag,
+                          ? styles.resultChipPass
+                          : styles.resultChipFlag,
                       ]}
                     >
-                      {item.isCorrect ? 'Correct' : 'Needs Review'}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.reviewPromptRow}>
-                  <Text
-                    style={styles.reviewPrompt}
-                    numberOfLines={isExpanded ? undefined : 2}
-                    ellipsizeMode="tail"
-                  >
-                    {formatStudyPlainText(item.prompt)}
-                  </Text>
-                  <Text style={styles.chevron}>{isExpanded ? '−' : '+'}</Text>
-                </View>
-              </PressableScale>
-
-              {isExpanded ? (
-                <View style={styles.reviewExpandedBody}>
-                  <View style={styles.answerCompareBox}>
-                    <Text style={styles.answerRow}>
-                      <Text style={styles.answerLabel}>Your answer: </Text>
-                      {item.userAnswer || 'No response'}
-                    </Text>
-                    {!item.isCorrect ? (
-                      <Text style={styles.answerRow}>
-                        <Text style={styles.answerLabel}>Expected: </Text>
-                        {formatStudyPlainText(item.correctAnswer)}
+                      <Text
+                        style={[
+                          styles.resultChipText,
+                          item.isCorrect
+                            ? styles.resultChipTextPass
+                            : styles.resultChipTextFlag,
+                        ]}
+                      >
+                        {item.isCorrect ? 'Correct' : 'Needs Review'}
                       </Text>
-                    ) : null}
+                    </View>
                   </View>
-                  <Text style={styles.explanationText}>
-                    {formatStudyPlainText(item.explanation)}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
-          );
-        })}
+
+                  <View style={styles.reviewPromptRow}>
+                    <Text
+                      style={styles.reviewPrompt}
+                      numberOfLines={isExpanded ? undefined : 2}
+                      ellipsizeMode="tail"
+                    >
+                      {formatStudyPlainText(item.prompt)}
+                    </Text>
+                    <Text style={styles.chevron}>{isExpanded ? '−' : '+'}</Text>
+                  </View>
+                </PressableScale>
+
+                {isExpanded ? (
+                  <View style={styles.reviewExpandedBody}>
+                    <View style={styles.answerCompareBox}>
+                      <Text style={styles.answerRow}>
+                        <Text style={styles.answerLabel}>Your answer: </Text>
+                        {item.userAnswer || 'No response'}
+                      </Text>
+                      {!item.isCorrect ? (
+                        <Text style={styles.answerRow}>
+                          <Text style={styles.answerLabel}>Expected: </Text>
+                          {formatStudyPlainText(item.correctAnswer)}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <Text style={styles.explanationText}>
+                      {formatStudyPlainText(item.explanation)}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
 
           <Button
             label="Back to Study AI"
+            variant="secondary"
             onPress={goBackToSetup}
             style={styles.doneButton}
           />
@@ -508,7 +541,7 @@ export function StudyQuizScreen({ route, navigation }: Props) {
 
   const animatedOpacity = cardSlideAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.6, 1],
+    outputRange: [0.65, 1],
   });
   const animatedTranslateX = cardSlideAnim.interpolate({
     inputRange: [0, 1],
@@ -522,22 +555,36 @@ export function StudyQuizScreen({ route, navigation }: Props) {
 
   return (
     <Screen>
-      <View style={styles.headerRow}>
-        <View style={styles.headerCopy}>
-          <Text style={[styles.progressHeadline, tabularNums]} accessibilityRole="header">
-            Question {clampedIndex + 1} of {questions.length || 10}
-          </Text>
-          <Text style={[styles.subtitle, tabularNums]}>
-            {answeredCount} of {questions.length || 10} answered
-          </Text>
+      {/* Compact Obsidian Active Quiz Header */}
+      <View style={styles.quizHeaderCard}>
+        <View style={styles.quizHeaderTop}>
+          <View style={styles.headerCopy}>
+            <Text
+              style={[styles.quizHeadline, tabularNums]}
+              accessibilityRole="header"
+            >
+              Question {clampedIndex + 1} / {questions.length || 10}
+            </Text>
+            <Text style={[styles.quizSubline, tabularNums]}>
+              {answeredCount} of {questions.length || 10} answered
+            </Text>
+          </View>
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="Exit quiz"
+            onPress={goBackToSetup}
+            scaleTo={0.95}
+            style={styles.heroDonePill}
+          >
+            <Text style={styles.heroDoneText}>Exit</Text>
+          </PressableScale>
         </View>
-        <Button label="Exit" variant="ghost" onPress={goBackToSetup} />
-      </View>
 
-      <View style={styles.progressTrack}>
-        <Animated.View
-          style={[styles.progressFill, { width: progressWidth }]}
-        />
+        <View style={styles.progressTrack}>
+          <Animated.View
+            style={[styles.progressFill, { width: progressWidth }]}
+          />
+        </View>
       </View>
 
       <View style={styles.dotNavRow}>
@@ -552,7 +599,7 @@ export function StudyQuizScreen({ route, navigation }: Props) {
             <PressableScale
               key={q.id}
               accessibilityLabel={`Jump to question ${idx + 1}`}
-              hitSlop={8}
+              hitSlop={6}
               onPress={() => setActiveIndex(idx)}
               scaleTo={0.94}
               style={[
@@ -662,6 +709,7 @@ export function StudyQuizScreen({ route, navigation }: Props) {
                 style={styles.shortInput}
                 multiline
                 textAlignVertical="top"
+                selectionColor={colors.primaryText}
                 placeholder="Write a clear, concise explanation in your own words..."
                 placeholderTextColor={colors.textMuted}
                 keyboardAppearance={isDark ? 'dark' : 'light'}
@@ -733,60 +781,62 @@ const createStyles = (colors: ThemeColors) =>
     },
     loadingWrap: {
       gap: spacing.lg,
-      paddingTop: spacing.md,
+      paddingTop: spacing.sm,
     },
     loadingCaption: {
       ...typography.body,
-      fontSize: 14,
       color: colors.textSecondary,
       textAlign: 'center',
     },
-    headerRow: {
+    quizHeaderCard: {
+      backgroundColor: colors.timerCard,
+      borderWidth: 1,
+      borderColor: colors.timerCardBorder,
+      borderRadius: 20,
+      padding: spacing.md,
+      marginBottom: spacing.md,
+      gap: spacing.md,
+    },
+    quizHeaderTop: {
       flexDirection: 'row',
-      alignItems: 'flex-start',
+      alignItems: 'center',
       justifyContent: 'space-between',
       gap: spacing.sm,
-      marginBottom: spacing.md,
     },
     headerCopy: {
       flex: 1,
       gap: 2,
     },
-    title: {
-      ...typography.title,
-      color: colors.text,
+    quizHeadline: {
+      ...typography.heading,
+      fontSize: 18,
+      color: colors.timerCardText,
     },
-    progressHeadline: {
-      ...typography.title,
-      fontSize: 22,
-      color: colors.text,
-    },
-    subtitle: {
+    quizSubline: {
       ...typography.caption,
-      color: colors.textSecondary,
+      color: colors.timerCardLabel,
       fontWeight: '400',
     },
     progressTrack: {
       height: 6,
       borderRadius: radii.pill,
-      backgroundColor: colors.surfaceMuted,
+      backgroundColor: colors.timerCardBorder,
       overflow: 'hidden',
-      marginBottom: spacing.md,
     },
     progressFill: {
       height: '100%',
       borderRadius: radii.pill,
-      backgroundColor: colors.primary,
+      backgroundColor: colors.timerCardAccent,
     },
     dotNavRow: {
       flexDirection: 'row',
       flexWrap: 'wrap',
       gap: spacing.xs,
-      marginBottom: spacing.lg,
+      marginBottom: spacing.md,
     },
     stepDot: {
-      minWidth: 28,
-      height: 28,
+      minWidth: 30,
+      height: 30,
       borderRadius: radii.sm,
       borderWidth: 1,
       borderColor: colors.border,
@@ -810,6 +860,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     stepDotTextAnswered: {
       color: colors.primaryText,
+      fontWeight: '700',
     },
     stepDotTextCurrent: {
       color: colors.onPrimary,
@@ -837,7 +888,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     topicTagText: {
       fontSize: 11,
-      fontWeight: '600',
+      fontWeight: '700',
       color: colors.primaryText,
     },
     questionKind: {
@@ -854,7 +905,7 @@ const createStyles = (colors: ThemeColors) =>
       gap: spacing.sm,
     },
     optionCard: {
-      minHeight: 56,
+      minHeight: 54,
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.md,
@@ -895,7 +946,6 @@ const createStyles = (colors: ThemeColors) =>
     optionText: {
       flex: 1,
       ...typography.body,
-      fontSize: 14,
       lineHeight: 20,
       color: colors.text,
     },
@@ -911,7 +961,7 @@ const createStyles = (colors: ThemeColors) =>
       overflow: 'hidden',
     },
     shortInput: {
-      minHeight: 140,
+      minHeight: 136,
       padding: spacing.md,
       fontSize: 15,
       lineHeight: 21,
@@ -946,61 +996,131 @@ const createStyles = (colors: ThemeColors) =>
     submitEarlyBtn: {
       marginTop: spacing.xs,
     },
-    scoreSummaryCard: {
-      ...hairline.card(colors),
+    heroCard: {
+      backgroundColor: colors.timerCard,
+      borderWidth: 1,
+      borderColor: colors.timerCardBorder,
+      borderRadius: 22,
       padding: spacing.lg,
-      marginBottom: spacing.xl,
+      marginBottom: spacing.lg,
       gap: spacing.md,
     },
-    scoreTopRow: {
+    heroTopRow: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      gap: spacing.sm,
+    },
+    heroTagPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: colors.videoTileSageBg,
+      borderWidth: 1,
+      borderColor: colors.videoTileSageBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 5,
+    },
+    heroLiveDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+      backgroundColor: colors.timerCardAccent,
+    },
+    heroTagText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
+    },
+    heroDonePill: {
+      minHeight: 34,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+      backgroundColor: colors.videoTileStatusBg,
+      borderWidth: 1,
+      borderColor: colors.videoTileStatusBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    heroDoneText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.timerCardText,
+    },
+    scoreCenterBlock: {
+      alignItems: 'center',
+      gap: 4,
+      paddingVertical: spacing.xs,
     },
     scoreEyebrow: {
-      ...typography.caption,
-      color: colors.textSecondary,
-      marginBottom: 2,
+      fontSize: 11,
+      fontWeight: '700',
+      letterSpacing: 1.1,
+      color: colors.timerCardLabel,
     },
     scoreHero: {
-      fontSize: 36,
-      lineHeight: 40,
+      fontSize: 42,
+      lineHeight: 48,
       fontWeight: '700',
-      color: colors.text,
+      letterSpacing: -1,
+      color: colors.timerCardText,
     },
     scoreDenom: {
-      fontSize: 20,
+      fontSize: 22,
       fontWeight: '500',
-      color: colors.textSecondary,
-    },
-    pctBadge: {
-      backgroundColor: colors.primarySoft,
-      borderWidth: 1,
-      borderColor: colors.primaryBorder,
-      borderRadius: radii.pill,
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.sm,
-    },
-    pctBadgeText: {
-      fontSize: 18,
-      fontWeight: '700',
-      color: colors.primaryText,
+      color: colors.timerCardLabel,
     },
     summaryVerdict: {
-      ...typography.body,
-      fontSize: 14,
-      color: colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 19,
+      color: colors.timerCardLabel,
+      textAlign: 'center',
+    },
+    heroBentoRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderTopWidth: 1,
+      borderBottomWidth: 1,
+      borderColor: colors.timerCardBorder,
+      paddingVertical: spacing.md,
+    },
+    heroBentoItem: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 2,
+    },
+    heroBentoDivider: {
+      width: 1,
+      height: 26,
+      backgroundColor: colors.timerCardBorder,
+    },
+    heroBentoLabel: {
+      fontSize: 11,
+      fontWeight: '500',
+      color: colors.timerCardLabel,
+    },
+    heroBentoValue: {
+      fontSize: 17,
+      fontWeight: '700',
+      color: colors.timerCardText,
+    },
+    heroBentoAccent: {
+      fontSize: 17,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
+    },
+    heroBentoWarm: {
+      color: colors.videoTileAccentWarm,
     },
     weakSection: {
-      paddingTop: spacing.sm,
-      borderTopWidth: 1,
-      borderTopColor: colors.border,
       gap: spacing.sm,
     },
     weakHeading: {
-      ...typography.caption,
+      fontSize: 10,
       fontWeight: '700',
-      color: colors.accentText,
+      letterSpacing: 0.9,
+      color: colors.videoTileAccentWarm,
     },
     weakChipRow: {
       flexDirection: 'row',
@@ -1008,50 +1128,57 @@ const createStyles = (colors: ThemeColors) =>
       gap: spacing.xs,
     },
     weakPill: {
-      backgroundColor: colors.accentSoft,
+      backgroundColor: colors.videoTileWarmBg,
       borderWidth: 1,
-      borderColor: colors.accentBorder,
+      borderColor: colors.videoTileWarmBorder,
       borderRadius: radii.pill,
       paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
+      paddingVertical: 5,
     },
     weakPillText: {
       fontSize: 12,
       fontWeight: '600',
-      color: colors.accentText,
+      color: colors.videoTileAccentWarm,
     },
     masteryPill: {
-      alignSelf: 'flex-start',
-      backgroundColor: colors.successSoft,
+      alignSelf: 'center',
+      backgroundColor: colors.videoTileSageBg,
       borderWidth: 1,
-      borderColor: colors.successBorder,
+      borderColor: colors.videoTileSageBorder,
       borderRadius: radii.pill,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.xs,
     },
     masteryPillText: {
       fontSize: 12,
-      fontWeight: '600',
-      color: colors.successText,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
     },
     reviewHeaderRow: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
       marginBottom: spacing.sm,
-    },
-    reviewHeading: {
-      ...typography.heading,
-      fontSize: 17,
-      color: colors.text,
-    },
-    expandAllBtn: {
-      minHeight: 36,
-      justifyContent: 'center',
       paddingHorizontal: spacing.xs,
     },
+    reviewEyebrow: {
+      fontSize: 11,
+      fontWeight: '700',
+      letterSpacing: 0.9,
+      color: colors.textSecondary,
+    },
+    expandAllChip: {
+      minHeight: 32,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
     expandAllText: {
-      ...typography.caption,
+      fontSize: 12,
       fontWeight: '600',
       color: colors.primaryText,
     },
@@ -1061,15 +1188,15 @@ const createStyles = (colors: ThemeColors) =>
       overflow: 'hidden',
     },
     reviewCardPass: {
-      borderLeftWidth: 3,
+      borderLeftWidth: 3.5,
       borderLeftColor: colors.success,
     },
     reviewCardFlag: {
-      borderLeftWidth: 3,
+      borderLeftWidth: 3.5,
       borderLeftColor: colors.accent,
     },
     reviewCardTop: {
-      padding: spacing.lg,
+      padding: spacing.md,
       gap: spacing.sm,
     },
     reviewBadgesRow: {
@@ -1098,7 +1225,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     resultChipText: {
       fontSize: 11,
-      fontWeight: '600',
+      fontWeight: '700',
     },
     resultChipTextPass: {
       color: colors.successText,
@@ -1129,7 +1256,7 @@ const createStyles = (colors: ThemeColors) =>
       borderTopWidth: 1,
       borderTopColor: colors.border,
       backgroundColor: colors.surfaceMuted,
-      padding: spacing.lg,
+      padding: spacing.md,
       gap: spacing.sm,
     },
     answerCompareBox: {
@@ -1141,7 +1268,7 @@ const createStyles = (colors: ThemeColors) =>
       color: colors.text,
     },
     answerLabel: {
-      fontWeight: '600',
+      fontWeight: '700',
       color: colors.textSecondary,
     },
     explanationText: {
@@ -1150,6 +1277,6 @@ const createStyles = (colors: ThemeColors) =>
       color: colors.textSecondary,
     },
     doneButton: {
-      marginTop: spacing.md,
+      marginTop: spacing.sm,
     },
   });

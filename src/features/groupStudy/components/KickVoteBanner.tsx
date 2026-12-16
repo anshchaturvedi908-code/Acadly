@@ -9,7 +9,6 @@ import {
 } from 'react-native';
 
 import {
-  hairline,
   PressableScale,
   radii,
   spacing,
@@ -33,7 +32,7 @@ interface KickVoteBannerProps {
 const VOTE_WINDOW_MS = 30_000;
 
 /**
- * Calm, non-blocking floating top poll for anonymous 30-second room removal votes.
+ * Obsidian floating room moderation poll for anonymous 30-second removal votes.
  */
 export function KickVoteBanner({
   vote,
@@ -97,9 +96,12 @@ export function KickVoteBanner({
       accessibilityRole="alert"
     >
       <View style={styles.topRow}>
-        <Text style={styles.title} numberOfLines={1} ellipsizeMode="tail">
-          Remove {vote.targetDisplayName}?
-        </Text>
+        <View style={styles.titleRow}>
+          <View style={styles.alertDot} />
+          <Text style={styles.title} numberOfLines={1} ellipsizeMode="tail">
+            Remove {vote.targetDisplayName}?
+          </Text>
+        </View>
         <View style={styles.timerPill}>
           <Text style={[styles.timerText, tabularNums]}>
             {secondsLeft === 0 ? 'Finalizing' : `${secondsLeft}s`}
@@ -140,7 +142,7 @@ export function KickVoteBanner({
               ]}
             >
               {isSubmitting ? (
-                <ActivityIndicator size="small" color={colors.dangerText} />
+                <ActivityIndicator size="small" color={colors.onDanger} />
               ) : (
                 <Text style={styles.yesText}>Yes</Text>
               )}
@@ -171,9 +173,11 @@ export function KickVoteBanner({
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     card: {
-      ...hairline.card(colors),
-      borderColor: colors.dangerBorder,
-      borderLeftWidth: 3,
+      backgroundColor: colors.timerCard,
+      borderRadius: radii.lg,
+      borderWidth: 1,
+      borderColor: colors.videoTileVoteBorder,
+      borderLeftWidth: 3.5,
       borderLeftColor: colors.danger,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.md,
@@ -181,17 +185,17 @@ const createStyles = (colors: ThemeColors) =>
     },
     shadowLight: {
       shadowColor: colors.shadow,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.08,
-      shadowRadius: 10,
-      elevation: 4,
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.16,
+      shadowRadius: 12,
+      elevation: 6,
     },
     shadowDark: {
       shadowColor: colors.shadow,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.4,
-      shadowRadius: 10,
-      elevation: 4,
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.5,
+      shadowRadius: 12,
+      elevation: 6,
     },
     topRow: {
       flexDirection: 'row',
@@ -199,16 +203,28 @@ const createStyles = (colors: ThemeColors) =>
       justifyContent: 'space-between',
       gap: spacing.sm,
     },
+    titleRow: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    alertDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+      backgroundColor: colors.videoTileAlertText,
+    },
     title: {
       flex: 1,
       ...typography.subheading,
       fontSize: 14,
-      color: colors.text,
+      color: colors.timerCardText,
     },
     timerPill: {
-      backgroundColor: colors.dangerSoft,
+      backgroundColor: colors.videoTileVoteBg,
       borderWidth: 1,
-      borderColor: colors.dangerBorder,
+      borderColor: colors.videoTileVoteBorder,
       borderRadius: radii.pill,
       paddingHorizontal: spacing.sm,
       paddingVertical: 2,
@@ -216,18 +232,18 @@ const createStyles = (colors: ThemeColors) =>
     timerText: {
       fontSize: 11,
       fontWeight: '700',
-      color: colors.dangerText,
+      color: colors.onDanger,
     },
     track: {
       height: 4,
       borderRadius: radii.pill,
-      backgroundColor: colors.surfaceMuted,
+      backgroundColor: colors.timerCardBorder,
       overflow: 'hidden',
     },
     trackFill: {
       height: '100%',
       borderRadius: radii.pill,
-      backgroundColor: colors.danger,
+      backgroundColor: colors.videoTileAlertText,
     },
     bottomRow: {
       flexDirection: 'row',
@@ -238,7 +254,7 @@ const createStyles = (colors: ThemeColors) =>
     tallyText: {
       flex: 1,
       ...typography.caption,
-      color: colors.textSecondary,
+      color: colors.timerCardLabel,
       fontWeight: '400',
     },
     pillRow: {
@@ -247,8 +263,8 @@ const createStyles = (colors: ThemeColors) =>
       gap: spacing.xs,
     },
     votePill: {
-      minHeight: 36,
-      minWidth: 58,
+      minHeight: 34,
+      minWidth: 56,
       paddingHorizontal: spacing.md,
       borderRadius: radii.pill,
       alignItems: 'center',
@@ -256,24 +272,24 @@ const createStyles = (colors: ThemeColors) =>
       borderWidth: 1,
     },
     yesPill: {
-      backgroundColor: colors.dangerSoft,
-      borderColor: colors.dangerBorderStrong,
+      backgroundColor: colors.videoTileVoteBg,
+      borderColor: colors.videoTileVoteBorder,
     },
     noPill: {
-      backgroundColor: colors.surfaceMuted,
-      borderColor: colors.border,
+      backgroundColor: colors.videoTileStatusBg,
+      borderColor: colors.videoTileStatusBorder,
     },
     yesText: {
       fontSize: 12,
       fontWeight: '700',
-      color: colors.dangerText,
+      color: colors.onDanger,
     },
     noText: {
       fontSize: 12,
       fontWeight: '600',
-      color: colors.text,
+      color: colors.timerCardText,
     },
     disabled: {
-      opacity: 0.55,
+      opacity: 0.52,
     },
   });

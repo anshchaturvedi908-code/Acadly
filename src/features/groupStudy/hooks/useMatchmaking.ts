@@ -195,9 +195,6 @@ export function useMatchmaking(
 
     let isMounted = true;
     const channel = supabase
-<<<<<<< HEAD
-      .channel(`matchmaking:${studyNiche}`, { config: { private: true } })
-=======
       .channel(`matchmaking:${studyNiche}`)
       .on('broadcast', { event: 'open_rooms_updated' }, ({ payload }) => {
         if (!isMounted) {
@@ -279,7 +276,6 @@ export function useMatchmaking(
           );
         }
       })
->>>>>>> 66acf41 (4th commit)
       .on('broadcast', { event: 'queue_updated' }, ({ payload }) => {
         if (!isMounted) {
           return;
@@ -300,28 +296,12 @@ export function useMatchmaking(
         if (!isMounted) {
           return;
         }
-<<<<<<< HEAD
-        const matchedIds = Array.isArray(payload?.matchedUserIds)
-          ? (payload.matchedUserIds as string[])
-          : [];
-        const roomId = typeof payload?.roomId === 'string' ? payload.roomId : null;
-
-        if (roomId && matchedIds.includes(userId)) {
-          // Verify authoritative server queue assignment before navigating
-          void fetchMyQueueStatus(userId).then((q) => {
-            if (isMounted && q.status === 'matched' && q.matchedRoomId) {
-              completeMatch(q.matchedRoomId);
-            }
-          });
-        }
-=======
         // `match_found` broadcasts stay PII-free (no user IDs); verify via RLS queue lookup.
         void fetchMyQueueStatus(userId).then((q) => {
           if (isMounted && q.status === 'matched' && q.matchedRoomId) {
             completeMatch(q.matchedRoomId);
           }
         });
->>>>>>> 66acf41 (4th commit)
       })
       .on(
         'postgres_changes',

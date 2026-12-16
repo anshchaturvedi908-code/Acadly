@@ -7,6 +7,7 @@ import { isUuid } from '@shared/security';
 import {
   Button,
   hairline,
+  PressableScale,
   radii,
   Screen,
   SkeletonBox,
@@ -30,29 +31,43 @@ type Props = NativeStackScreenProps<WellbeingStackParamList, 'WellbeingReport'>;
 
 const LEVEL_META: Record<
   string,
-  { pill: string; summary: string; tone: 'low' | 'moderate' | 'elevated' | 'urgent' }
+  {
+    pill: string;
+    summary: string;
+    tone: 'low' | 'moderate' | 'elevated' | 'urgent';
+  }
 > = {
   low: {
     pill: 'Low Distress',
-    summary: 'Your recent check-ins show steady balance across sleep, mood, and workload.',
+    summary:
+      'Your recent check-ins show steady balance across sleep, mood, and workload.',
     tone: 'low',
   },
   moderate: {
     pill: 'Moderate Stress',
-    summary: 'Noticeable study strain appeared on several days; gentle pacing helps prevent buildup.',
+    summary:
+      'Noticeable study strain appeared on several days; gentle pacing helps prevent buildup.',
     tone: 'moderate',
   },
   elevated: {
     pill: 'Elevated Stress',
-    summary: 'Sustained stress or fatigue themes suggest lightening your schedule and seeking support.',
+    summary:
+      'Sustained stress or fatigue themes suggest lightening your schedule and seeking support.',
     tone: 'elevated',
   },
   high_distress: {
     pill: 'High Distress · Support Recommended',
-    summary: 'Significant distress themes were flagged. Reaching out to a counselor or helpline is strongly encouraged.',
+    summary:
+      'Significant distress themes were flagged. Reaching out to a counselor or helpline is strongly encouraged.',
     tone: 'urgent',
   },
 };
+
+function formatCompactWindow(start: string, end: string): string {
+  const s = start.length >= 10 ? start.slice(5) : start;
+  const e = end.length >= 10 ? end.slice(5) : end;
+  return `${s} → ${e}`;
+}
 
 export function WellbeingReportScreen({ route, navigation }: Props) {
   const styles = useThemeStyles(createStyles);
@@ -100,16 +115,15 @@ export function WellbeingReportScreen({ route, navigation }: Props) {
     return (
       <Screen>
         <View style={styles.skeletonStack}>
-          <SkeletonBox width="58%" height={26} borderRadius={radii.sm} />
-          <SkeletonBox width="78%" height={14} borderRadius={radii.sm} />
+          <SkeletonBox width="100%" height={172} borderRadius={22} />
           <View style={styles.card}>
-            <SkeletonBox width={128} height={24} borderRadius={radii.pill} />
+            <SkeletonBox width={110} height={18} borderRadius={radii.pill} />
             <SkeletonBox width="100%" height={18} borderRadius={radii.sm} />
             <SkeletonBox width="84%" height={14} borderRadius={radii.sm} />
           </View>
           <View style={styles.card}>
             <SkeletonBox width="48%" height={16} borderRadius={radii.sm} />
-            <SkeletonBox width="100%" height={48} borderRadius={radii.sm} />
+            <SkeletonBox width="100%" height={52} borderRadius={radii.sm} />
           </View>
         </View>
       </Screen>
@@ -134,7 +148,11 @@ export function WellbeingReportScreen({ route, navigation }: Props) {
           }}
           style={styles.backSpacing}
         />
-        <Button label="Back to Wellbeing" variant="secondary" onPress={goBackSafe} />
+        <Button
+          label="Back to Wellbeing"
+          variant="secondary"
+          onPress={goBackSafe}
+        />
       </Screen>
     );
   }
@@ -161,62 +179,112 @@ export function WellbeingReportScreen({ route, navigation }: Props) {
 
   return (
     <Screen>
-      <View style={styles.headerRow}>
-        <View style={styles.headerCopy}>
-          <Text style={styles.title} accessibilityRole="header">
+      {/* Obsidian Wellness Digest Hero Card */}
+      <View
+        style={[
+          styles.heroCard,
+          levelInfo.tone === 'urgent' && styles.heroCardUrgent,
+        ]}
+      >
+        <View style={styles.heroTopRow}>
+          <View
+            style={[
+              styles.heroStatusPill,
+              levelInfo.tone === 'urgent'
+                ? styles.heroPillUrgent
+                : levelInfo.tone === 'elevated'
+                  ? styles.heroPillWarm
+                  : styles.heroPillCalm,
+            ]}
+          >
+            <View
+              style={[
+                styles.heroDot,
+                levelInfo.tone === 'urgent'
+                  ? styles.heroDotUrgent
+                  : levelInfo.tone === 'elevated'
+                    ? styles.heroDotWarm
+                    : styles.heroDotCalm,
+              ]}
+            />
+            <Text
+              style={[
+                styles.heroStatusText,
+                levelInfo.tone === 'urgent'
+                  ? styles.heroStatusTextUrgent
+                  : levelInfo.tone === 'elevated'
+                    ? styles.heroStatusTextWarm
+                    : styles.heroStatusTextCalm,
+              ]}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
+              {levelInfo.pill}
+            </Text>
+          </View>
+
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            onPress={goBackSafe}
+            scaleTo={0.95}
+            style={styles.heroBackPill}
+          >
+            <Text style={styles.heroBackText}>Back</Text>
+          </PressableScale>
+        </View>
+
+        <View style={styles.heroCopy}>
+          <Text style={styles.heroEyebrow}>NON-DIAGNOSTIC SCREENING</Text>
+          <Text style={styles.heroTitle} accessibilityRole="header">
             Wellness Digest
           </Text>
-          <Text style={[styles.subtitle, tabularNums]}>
-            {report.window_start_date} – {report.window_end_date} ·{' '}
-            {report.days_analyzed} days analyzed
-          </Text>
+          <Text style={styles.heroSubtitle}>{levelInfo.summary}</Text>
         </View>
-        <Button label="Back" variant="ghost" onPress={goBackSafe} />
+
+        <View style={styles.heroBentoRow}>
+          <View style={styles.heroBentoItem}>
+            <Text style={styles.heroBentoLabel}>Analyzed</Text>
+            <Text style={[styles.heroBentoAccent, tabularNums]}>
+              {report.days_analyzed}d
+            </Text>
+          </View>
+          <View style={styles.heroBentoDivider} />
+          <View style={styles.heroBentoItem}>
+            <Text style={styles.heroBentoLabel}>Window</Text>
+            <Text
+              style={[styles.heroBentoValue, tabularNums]}
+              numberOfLines={1}
+            >
+              {formatCompactWindow(
+                report.window_start_date,
+                report.window_end_date,
+              )}
+            </Text>
+          </View>
+          <View style={styles.heroBentoDivider} />
+          <View style={styles.heroBentoItem}>
+            <Text style={styles.heroBentoLabel}>Care</Text>
+            <Text
+              style={[
+                styles.heroBentoValue,
+                report.recommend_professional_support && styles.heroBentoWarm,
+              ]}
+            >
+              {report.recommend_professional_support
+                ? 'Suggested'
+                : 'Self-Care'}
+            </Text>
+          </View>
+        </View>
       </View>
 
       {isUrgent ? <CrisisHelplineBanner prominent /> : null}
 
-      <View
-        style={[
-          styles.digestCard,
-          levelInfo.tone === 'urgent' && styles.digestUrgentBorder,
-        ]}
-      >
-        <Text style={styles.digestEyebrow}>Non-Diagnostic Screening</Text>
-        <View
-          style={[
-            styles.statusPill,
-            levelInfo.tone === 'low'
-              ? styles.pillLow
-              : levelInfo.tone === 'elevated'
-                ? styles.pillElevated
-                : levelInfo.tone === 'urgent'
-                  ? styles.pillUrgent
-                  : styles.pillModerate,
-          ]}
-        >
-          <Text
-            style={[
-              styles.statusPillText,
-              levelInfo.tone === 'low'
-                ? styles.pillTextLow
-                : levelInfo.tone === 'elevated'
-                  ? styles.pillTextElevated
-                  : levelInfo.tone === 'urgent'
-                    ? styles.pillTextUrgent
-                    : styles.pillTextModerate,
-            ]}
-          >
-            {levelInfo.pill}
-          </Text>
-        </View>
-        <Text style={styles.body}>{levelInfo.summary}</Text>
-      </View>
-
       {report.recommend_professional_support ? (
         <View style={styles.counselorCta}>
           <Text style={styles.ctaTitle}>Connect with a Counselor</Text>
-          <Text style={styles.body}>
+          <Text style={styles.ctaBody}>
             Speaking with a qualified counselor can offer structured tools and a
             safe space alongside your studies.
           </Text>
@@ -227,17 +295,25 @@ export function WellbeingReportScreen({ route, navigation }: Props) {
         </View>
       ) : null}
 
-      <View style={styles.card}>
-        <Text style={styles.cardEyebrow}>PHQ-9 Context</Text>
+      <Text style={styles.sectionEyebrow}>SCREENING THEMES</Text>
+
+      <View style={[styles.card, styles.cardAccentPrimary]}>
+        <View style={styles.themeBadgePrimary}>
+          <Text style={styles.themeBadgeTextPrimary}>PHQ-9 CONTEXT</Text>
+        </View>
         <Text style={styles.cardTitle}>Mood &amp; Energy Themes</Text>
         <Text style={styles.body}>{report.phq9_theme_summary}</Text>
       </View>
 
-      <View style={styles.card}>
-        <Text style={styles.cardEyebrow}>GAD-7 Context</Text>
+      <View style={[styles.card, styles.cardAccentWarm]}>
+        <View style={styles.themeBadgeWarm}>
+          <Text style={styles.themeBadgeTextWarm}>GAD-7 CONTEXT</Text>
+        </View>
         <Text style={styles.cardTitle}>Stress &amp; Worry Themes</Text>
         <Text style={styles.body}>{report.gad7_theme_summary}</Text>
       </View>
+
+      <Text style={styles.sectionEyebrow}>PATTERNS &amp; NEXT STEPS</Text>
 
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Observed Behavioral Trends</Text>
@@ -296,90 +372,170 @@ const createStyles = (colors: ThemeColors) =>
     skeletonStack: {
       gap: spacing.md,
     },
-    headerRow: {
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      justifyContent: 'space-between',
-      gap: spacing.sm,
-      marginBottom: spacing.lg,
-    },
-    headerCopy: {
-      flex: 1,
-      gap: 2,
-    },
     title: {
       ...typography.title,
       color: colors.text,
-    },
-    subtitle: {
-      ...typography.caption,
-      color: colors.textSecondary,
-      fontWeight: '400',
+      marginBottom: spacing.sm,
     },
     backSpacing: {
       marginBottom: spacing.sm,
     },
-    digestCard: {
-      ...hairline.card(colors),
+    heroCard: {
+      backgroundColor: colors.timerCard,
+      borderWidth: 1,
+      borderColor: colors.timerCardBorder,
+      borderRadius: 22,
       padding: spacing.lg,
       marginBottom: spacing.lg,
-      gap: spacing.sm,
+      gap: spacing.md,
     },
-    digestUrgentBorder: {
-      borderColor: colors.dangerBorderStrong,
+    heroCardUrgent: {
+      borderColor: colors.videoTileVoteBorder,
       borderLeftWidth: 4,
       borderLeftColor: colors.danger,
     },
-    digestEyebrow: {
-      ...typography.caption,
-      color: colors.textMuted,
-      letterSpacing: 0.3,
+    heroTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
     },
-    statusPill: {
-      alignSelf: 'flex-start',
+    heroStatusPill: {
+      flexShrink: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
       borderRadius: radii.pill,
       borderWidth: 1,
       paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
+      paddingVertical: 5,
     },
-    pillLow: {
-      backgroundColor: colors.successSoft,
-      borderColor: colors.successBorder,
+    heroPillCalm: {
+      backgroundColor: colors.videoTileSageBg,
+      borderColor: colors.videoTileSageBorder,
     },
-    pillModerate: {
-      backgroundColor: colors.primarySoft,
-      borderColor: colors.primaryBorder,
+    heroPillWarm: {
+      backgroundColor: colors.videoTileWarmBg,
+      borderColor: colors.videoTileWarmBorder,
     },
-    pillElevated: {
-      backgroundColor: colors.accentSoft,
-      borderColor: colors.accentBorder,
+    heroPillUrgent: {
+      backgroundColor: colors.videoTileVoteBg,
+      borderColor: colors.videoTileVoteBorder,
     },
-    pillUrgent: {
-      backgroundColor: colors.dangerSoft,
-      borderColor: colors.dangerBorderStrong,
+    heroDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
     },
-    statusPillText: {
-      fontSize: 13,
+    heroDotCalm: {
+      backgroundColor: colors.timerCardAccent,
+    },
+    heroDotWarm: {
+      backgroundColor: colors.videoTileAccentWarm,
+    },
+    heroDotUrgent: {
+      backgroundColor: colors.onDanger,
+    },
+    heroStatusText: {
+      fontSize: 11,
       fontWeight: '700',
     },
-    pillTextLow: {
-      color: colors.successText,
+    heroStatusTextCalm: {
+      color: colors.timerCardAccent,
     },
-    pillTextModerate: {
-      color: colors.primaryText,
+    heroStatusTextWarm: {
+      color: colors.videoTileAccentWarm,
     },
-    pillTextElevated: {
-      color: colors.accentText,
+    heroStatusTextUrgent: {
+      color: colors.onDanger,
     },
-    pillTextUrgent: {
-      color: colors.dangerText,
+    heroBackPill: {
+      minHeight: 34,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+      backgroundColor: colors.videoTileStatusBg,
+      borderWidth: 1,
+      borderColor: colors.videoTileStatusBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    heroBackText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.timerCardText,
+    },
+    heroCopy: {
+      gap: 4,
+    },
+    heroEyebrow: {
+      fontSize: 10,
+      fontWeight: '700',
+      letterSpacing: 1,
+      color: colors.timerCardLabel,
+    },
+    heroTitle: {
+      ...typography.title,
+      fontSize: 23,
+      color: colors.timerCardText,
+    },
+    heroSubtitle: {
+      fontSize: 13,
+      lineHeight: 19,
+      color: colors.timerCardLabel,
+    },
+    heroBentoRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderTopWidth: 1,
+      borderTopColor: colors.timerCardBorder,
+      paddingTop: spacing.md,
+    },
+    heroBentoItem: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 2,
+      paddingHorizontal: 2,
+    },
+    heroBentoDivider: {
+      width: 1,
+      height: 26,
+      backgroundColor: colors.timerCardBorder,
+    },
+    heroBentoLabel: {
+      fontSize: 11,
+      fontWeight: '500',
+      color: colors.timerCardLabel,
+    },
+    heroBentoValue: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.timerCardText,
+    },
+    heroBentoAccent: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
+    },
+    heroBentoWarm: {
+      color: colors.videoTileAccentWarm,
+    },
+    sectionEyebrow: {
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
+      letterSpacing: 0.9,
+      color: colors.textSecondary,
+      marginBottom: spacing.sm,
+      paddingHorizontal: spacing.xs,
     },
     counselorCta: {
       backgroundColor: colors.primarySoft,
       borderRadius: radii.lg,
       padding: spacing.lg,
       borderWidth: 1,
+      borderLeftWidth: 3.5,
       borderColor: colors.primaryBorder,
+      borderLeftColor: colors.primary,
       marginBottom: spacing.lg,
       gap: spacing.sm,
     },
@@ -387,16 +543,55 @@ const createStyles = (colors: ThemeColors) =>
       ...typography.subheading,
       color: colors.primaryText,
     },
+    ctaBody: {
+      ...typography.body,
+      color: colors.text,
+    },
     card: {
       ...hairline.card(colors),
       padding: spacing.lg,
       marginBottom: spacing.md,
       gap: spacing.xs,
     },
-    cardEyebrow: {
-      fontSize: 11,
-      fontWeight: '600',
+    cardAccentPrimary: {
+      borderLeftWidth: 3.5,
+      borderLeftColor: colors.primary,
+    },
+    cardAccentWarm: {
+      borderLeftWidth: 3.5,
+      borderLeftColor: colors.accent,
+    },
+    themeBadgePrimary: {
+      alignSelf: 'flex-start',
+      backgroundColor: colors.primarySoft,
+      borderWidth: 1,
+      borderColor: colors.primaryBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 2,
+      marginBottom: 2,
+    },
+    themeBadgeTextPrimary: {
+      fontSize: 10,
+      fontWeight: '700',
+      letterSpacing: 0.6,
       color: colors.primaryText,
+    },
+    themeBadgeWarm: {
+      alignSelf: 'flex-start',
+      backgroundColor: colors.accentSoft,
+      borderWidth: 1,
+      borderColor: colors.accentBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 2,
+      marginBottom: 2,
+    },
+    themeBadgeTextWarm: {
+      fontSize: 10,
+      fontWeight: '700',
+      letterSpacing: 0.6,
+      color: colors.accentText,
     },
     cardTitle: {
       ...typography.subheading,
@@ -406,7 +601,6 @@ const createStyles = (colors: ThemeColors) =>
     },
     body: {
       ...typography.body,
-      fontSize: 14,
       lineHeight: 22,
       color: colors.textSecondary,
     },
@@ -432,9 +626,9 @@ const createStyles = (colors: ThemeColors) =>
       gap: spacing.sm,
     },
     stepBadge: {
-      backgroundColor: colors.surfaceMuted,
+      backgroundColor: colors.primarySoft,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.primaryBorder,
       borderRadius: radii.sm,
       paddingHorizontal: 6,
       paddingVertical: 2,
@@ -443,20 +637,16 @@ const createStyles = (colors: ThemeColors) =>
     stepBadgeText: {
       fontSize: 11,
       fontWeight: '700',
-      color: colors.textSecondary,
+      color: colors.primaryText,
     },
     bulletText: {
       flex: 1,
       ...typography.body,
-      fontSize: 14,
-      lineHeight: 22,
+      lineHeight: 21,
       color: colors.textSecondary,
     },
     disclaimerCard: {
-      backgroundColor: colors.surfaceMuted,
-      borderRadius: radii.md,
-      borderWidth: 1,
-      borderColor: colors.border,
+      ...hairline.mutedCard(colors),
       padding: spacing.lg,
       marginTop: spacing.xs,
       marginBottom: spacing.lg,

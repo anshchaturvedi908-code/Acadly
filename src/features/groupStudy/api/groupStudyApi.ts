@@ -1,10 +1,6 @@
 import { fetchPublicProfilesByIds } from '@features/auth';
 import { invokeEdgeFunction, type StudyRoomRow, supabase } from '@shared/api';
-<<<<<<< HEAD
-import { isUuid, type StudyNiche } from '@shared/security';
-=======
 import { isValidUuid, type StudyNiche } from '@shared/security';
->>>>>>> 66acf41 (4th commit)
 
 import type {
   LiveKitCredentials,
@@ -176,11 +172,7 @@ export async function fetchRoomOpenVote(
 export async function fetchRoomDetails(
   roomId: string,
 ): Promise<StudyRoomRow | null> {
-<<<<<<< HEAD
-  if (!isUuid(roomId)) {
-=======
   if (!isValidUuid(roomId)) {
->>>>>>> 66acf41 (4th commit)
     return null;
   }
 
@@ -202,11 +194,7 @@ export async function fetchRoomDetails(
 export async function fetchRoomMembersWithProfiles(
   roomId: string,
 ): Promise<RoomMemberProfile[]> {
-<<<<<<< HEAD
-  if (!isUuid(roomId)) {
-=======
   if (!isValidUuid(roomId)) {
->>>>>>> 66acf41 (4th commit)
     return [];
   }
 

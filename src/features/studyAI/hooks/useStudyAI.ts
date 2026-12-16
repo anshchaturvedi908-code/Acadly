@@ -108,6 +108,8 @@ export function usePostSessionQuiz(sessionId: string) {
   return useQuery({
     queryKey: queryKeys.studyAI.quiz(sessionId),
     queryFn: () => generatePostSessionQuiz(sessionId),
+    enabled: Boolean(sessionId),
+    staleTime: 60_000,
     enabled: isValidUuid(sessionId),
     staleTime: Infinity,
   });

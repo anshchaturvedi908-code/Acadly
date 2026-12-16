@@ -13,12 +13,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@features/auth';
-<<<<<<< HEAD
-import { isUuid, redactErrorForUser } from '@shared/security';
-=======
 import { useIsOffline } from '@shared/api';
-import { redactErrorForUser } from '@shared/security';
->>>>>>> 66acf41 (4th commit)
+import { isUuid, redactErrorForUser } from '@shared/security';
 import {
   Button,
   hairline,
@@ -31,6 +27,7 @@ import {
   tabularNums,
   type ThemeColors,
   typography,
+  useTheme,
   useThemeStyles,
 } from '@shared/ui';
 
@@ -67,6 +64,7 @@ export function StudySessionTimerScreen({ route, navigation }: Props) {
   useKeepAwake();
 
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
   const styles = useThemeStyles(createStyles);
   const rawSessionId = route.params?.sessionId ?? '';
   const sessionId = isUuid(rawSessionId) ? rawSessionId.trim() : '';
@@ -239,11 +237,11 @@ export function StudySessionTimerScreen({ route, navigation }: Props) {
     return (
       <Screen scrollable={false} style={styles.loadingScreen}>
         <View style={styles.loadingTop}>
-          <SkeletonBox width={120} height={24} borderRadius={radii.pill} />
-          <SkeletonBox width="70%" height={28} borderRadius={radii.sm} />
+          <SkeletonBox width={132} height={28} borderRadius={radii.pill} />
+          <SkeletonBox width="72%" height={28} borderRadius={radii.sm} />
         </View>
-        <SkeletonBox width={248} height={248} borderRadius={124} />
-        <SkeletonBox width="100%" height={56} borderRadius={radii.md} />
+        <SkeletonBox width={256} height={256} borderRadius={128} />
+        <SkeletonBox width="100%" height={76} borderRadius={radii.lg} />
       </Screen>
     );
   }
@@ -272,12 +270,25 @@ export function StudySessionTimerScreen({ route, navigation }: Props) {
   }
 
   const totalSeconds = Math.max(60, (session.duration_minutes || 25) * 60);
+  const elapsedSeconds =
+    secondsRemaining !== null
+      ? Math.max(0, totalSeconds - secondsRemaining)
+      : 0;
   const progress =
     secondsRemaining !== null
-      ? Math.min(1, Math.max(0, 1 - secondsRemaining / totalSeconds))
+      ? Math.min(1, Math.max(0, elapsedSeconds / totalSeconds))
       : 0;
+  const progressPercent = Math.round(progress * 100);
 
   const isBlockingPaused = focusPrefs?.strict_mode_enabled === false;
+  const shieldStatusShort = focusWarning
+    ? 'Action'
+    : focusActive
+      ? 'Locked'
+      : isBlockingPaused
+        ? 'Off'
+        : 'Armed';
+
   const shieldPillLabel = focusActive
     ? 'Focus Shield Active'
     : isBlockingPaused
@@ -290,9 +301,11 @@ export function StudySessionTimerScreen({ route, navigation }: Props) {
 
   return (
     <Screen scrollable={false} style={styles.screen}>
+      {/* Top Focus Header */}
       <View style={styles.header}>
         <View style={styles.headerTopBar}>
           <View style={styles.trackPill}>
+            <View style={styles.liveDot} />
             <Text
               style={styles.trackPillText}
               numberOfLines={1}
@@ -302,6 +315,7 @@ export function StudySessionTimerScreen({ route, navigation }: Props) {
               <Text style={tabularNums}>{session.duration_minutes}m</Text>
             </Text>
           </View>
+
           <PressableScale
             accessibilityLabel="Open AI Study Tutor"
             accessibilityHint={
@@ -318,6 +332,7 @@ export function StudySessionTimerScreen({ route, navigation }: Props) {
             <Text style={styles.tutorChipText}>AI Tutor</Text>
           </PressableScale>
         </View>
+
         <Text
           style={styles.title}
           accessibilityRole="header"
@@ -328,23 +343,63 @@ export function StudySessionTimerScreen({ route, navigation }: Props) {
         </Text>
       </View>
 
+      {/* Center Focus Dial + Telemetry Bento */}
       <View style={styles.canvasCenter}>
-        <FocusRingProgress
-          progress={progress}
-          size={248}
-          strokeWidth={8}
-          breathing={secondsRemaining !== 0}
-        >
-          <Text style={styles.ringEyebrow}>Remaining</Text>
-          <Text style={[styles.timerValue, tabularNums]}>
-            {secondsRemaining !== null
-              ? formatCountdown(secondsRemaining)
-              : '--:--'}
-          </Text>
-          <Text style={[styles.ringSubtext, tabularNums]}>
-            of {session.duration_minutes}m sprint
-          </Text>
-        </FocusRingProgress>
+        <View style={styles.timerStageCard}>
+          <FocusRingProgress
+            progress={progress}
+            size={244}
+            strokeWidth={9}
+            breathing={secondsRemaining !== 0}
+            accentColor={colors.timerCardAccent}
+            trackColor={colors.timerCardBorder}
+            surfaceColor={colors.timerCard}
+          >
+            <View style={styles.focusBadge}>
+              <View style={styles.focusBadgeDot} />
+              <Text style={styles.ringEyebrow}>FOCUSING</Text>
+            </View>
+
+            <Text style={[styles.timerValue, tabularNums]}>
+              {secondsRemaining !== null
+                ? formatCountdown(secondsRemaining)
+                : '--:--'}
+            </Text>
+
+            <Text style={[styles.ringSubtext, tabularNums]}>
+              Goal {session.duration_minutes}m · {progressPercent}%
+            </Text>
+          </FocusRingProgress>
+
+          {/* 3-Column YPT Telemetry Strip */}
+          <View style={styles.telemetryGrid}>
+            <View style={styles.telemetryCell}>
+              <Text style={styles.telemetryLabel}>Elapsed</Text>
+              <Text style={[styles.telemetryValue, tabularNums]}>
+                {formatCountdown(elapsedSeconds)}
+              </Text>
+            </View>
+            <View style={styles.telemetryDivider} />
+            <View style={styles.telemetryCell}>
+              <Text style={styles.telemetryLabel}>Progress</Text>
+              <Text style={[styles.telemetryValueAccent, tabularNums]}>
+                {progressPercent}%
+              </Text>
+            </View>
+            <View style={styles.telemetryDivider} />
+            <View style={styles.telemetryCell}>
+              <Text style={styles.telemetryLabel}>Shield</Text>
+              <Text
+                style={[
+                  styles.telemetryValue,
+                  focusWarning && styles.telemetryValueWarn,
+                ]}
+              >
+                {shieldStatusShort}
+              </Text>
+            </View>
+          </View>
+        </View>
 
         <View
           style={[
@@ -383,6 +438,7 @@ export function StudySessionTimerScreen({ route, navigation }: Props) {
         ) : null}
       </View>
 
+      {/* Bottom Controls */}
       <View
         style={[
           styles.bottomBlock,
@@ -390,7 +446,7 @@ export function StudySessionTimerScreen({ route, navigation }: Props) {
         ]}
       >
         <View style={styles.whitelistStrip}>
-          <Text style={styles.whitelistLabel}>Essentials</Text>
+          <Text style={styles.whitelistLabel}>Allowed</Text>
           <Text
             style={styles.whitelistApps}
             numberOfLines={1}
@@ -409,7 +465,6 @@ export function StudySessionTimerScreen({ route, navigation }: Props) {
 
         <Button
           label="Finish & Take Quiz"
-          variant="secondary"
           onPress={() => {
             pendingBackActionRef.current = null;
             setConfirmEndOpen(true);
@@ -419,7 +474,7 @@ export function StudySessionTimerScreen({ route, navigation }: Props) {
         <View style={styles.secondaryRow}>
           <Button
             label="Permissions"
-            variant="ghost"
+            variant="secondary"
             onPress={() => navigation.navigate('FocusPermissions')}
             style={styles.subduedButton}
           />
@@ -435,6 +490,7 @@ export function StudySessionTimerScreen({ route, navigation }: Props) {
         </View>
       </View>
 
+      {/* End Session Confirmation Sheet */}
       <Modal
         visible={confirmEndOpen}
         transparent
@@ -543,7 +599,6 @@ const createStyles = (colors: ThemeColors) =>
     },
     header: {
       alignItems: 'center',
-      marginTop: spacing.sm,
       gap: spacing.sm,
     },
     headerTopBar: {
@@ -555,12 +610,21 @@ const createStyles = (colors: ThemeColors) =>
     },
     trackPill: {
       flexShrink: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
       backgroundColor: colors.surface,
       borderWidth: 1,
       borderColor: colors.border,
       borderRadius: radii.pill,
       paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
+      paddingVertical: spacing.sm,
+    },
+    liveDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+      backgroundColor: colors.primaryText,
     },
     trackPillText: {
       ...typography.caption,
@@ -571,10 +635,10 @@ const createStyles = (colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.xs,
-      minHeight: 44,
-      backgroundColor: colors.surface,
+      minHeight: 40,
+      backgroundColor: colors.primarySoft,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.primaryBorder,
       borderRadius: radii.pill,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.xs,
@@ -587,37 +651,103 @@ const createStyles = (colors: ThemeColors) =>
     },
     tutorChipText: {
       ...typography.caption,
-      fontWeight: '600',
-      color: colors.text,
+      fontWeight: '700',
+      color: colors.primaryText,
     },
     title: {
       ...typography.title,
-      fontSize: 22,
-      lineHeight: 28,
+      fontSize: 21,
+      lineHeight: 27,
       color: colors.text,
       textAlign: 'center',
+      paddingHorizontal: spacing.sm,
     },
     canvasCenter: {
       alignItems: 'center',
       justifyContent: 'center',
       gap: spacing.md,
     },
+    timerStageCard: {
+      width: '100%',
+      backgroundColor: colors.timerCard,
+      borderWidth: 1,
+      borderColor: colors.timerCardBorder,
+      borderRadius: 24,
+      paddingTop: spacing.lg,
+      paddingBottom: spacing.md,
+      paddingHorizontal: spacing.md,
+      alignItems: 'center',
+      gap: spacing.md,
+    },
+    focusBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      marginBottom: spacing.xs,
+    },
+    focusBadgeDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: colors.timerCardAccent,
+    },
     ringEyebrow: {
-      ...typography.caption,
-      color: colors.textSecondary,
-      letterSpacing: 0.6,
+      fontSize: 11,
+      lineHeight: 14,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
+      letterSpacing: 1.4,
     },
     timerValue: {
       fontSize: 48,
       lineHeight: 54,
       fontWeight: '700',
-      color: colors.text,
-      letterSpacing: -1,
+      color: colors.timerCardText,
+      letterSpacing: -1.2,
     },
     ringSubtext: {
       ...typography.caption,
-      color: colors.textMuted,
-      fontWeight: '400',
+      color: colors.timerCardLabel,
+      marginTop: 2,
+    },
+    telemetryGrid: {
+      width: '100%',
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderTopWidth: 1,
+      borderTopColor: colors.timerCardBorder,
+      paddingTop: spacing.md,
+    },
+    telemetryCell: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 2,
+    },
+    telemetryDivider: {
+      width: 1,
+      height: 26,
+      backgroundColor: colors.timerCardBorder,
+    },
+    telemetryLabel: {
+      fontSize: 11,
+      lineHeight: 14,
+      fontWeight: '500',
+      color: colors.timerCardLabel,
+    },
+    telemetryValue: {
+      fontSize: 15,
+      lineHeight: 20,
+      fontWeight: '700',
+      color: colors.timerCardText,
+    },
+    telemetryValueAccent: {
+      fontSize: 15,
+      lineHeight: 20,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
+    },
+    telemetryValueWarn: {
+      color: colors.accentText,
     },
     shieldPill: {
       flexDirection: 'row',
@@ -678,6 +808,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     whitelistLabel: {
       ...typography.caption,
+      fontWeight: '600',
       color: colors.textSecondary,
     },
     whitelistApps: {
@@ -686,12 +817,12 @@ const createStyles = (colors: ThemeColors) =>
       ...typography.caption,
       color: colors.text,
       textTransform: 'capitalize',
-      fontWeight: '500',
+      fontWeight: '600',
     },
     secondaryRow: {
       flexDirection: 'row',
       justifyContent: 'center',
-      gap: spacing.md,
+      gap: spacing.sm,
     },
     subduedButton: {
       flex: 1,
@@ -706,15 +837,15 @@ const createStyles = (colors: ThemeColors) =>
     },
     confirmSheet: {
       backgroundColor: colors.surface,
-      borderTopLeftRadius: 22,
-      borderTopRightRadius: 22,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
       borderTopWidth: 1,
       borderColor: colors.border,
       paddingTop: spacing.sm,
     },
     sheetHandle: {
       alignSelf: 'center',
-      width: 36,
+      width: 40,
       height: 4,
       borderRadius: 2,
       backgroundColor: colors.border,
@@ -728,7 +859,6 @@ const createStyles = (colors: ThemeColors) =>
     },
     sheetSubtitle: {
       ...typography.body,
-      fontSize: 14,
       color: colors.textSecondary,
       marginBottom: spacing.lg,
     },

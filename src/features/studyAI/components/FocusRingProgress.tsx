@@ -1,8 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 
-import { type ThemeColors } from '@shared/ui';
-import { useTheme, useThemeStyles } from '@shared/ui';
+import { type ThemeColors, useTheme, useThemeStyles } from '@shared/ui';
 
 interface FocusRingProgressProps {
   /** Progress fraction between 0 (just started) and 1 (complete). */
@@ -10,23 +9,34 @@ interface FocusRingProgressProps {
   size?: number;
   strokeWidth?: number;
   breathing?: boolean;
+  accentColor?: string;
+  trackColor?: string;
+  surfaceColor?: string;
   children?: React.ReactNode;
 }
 
 /**
- * Pure React Native circular progress ring with gentle studio breathing halo.
+ * Pure React Native circular focus dial with subtle breathing studio halo
+ * and crisp inner bezel ring.
  */
 export function FocusRingProgress({
   progress,
-  size = 248,
-  strokeWidth = 8,
+  size = 256,
+  strokeWidth = 9,
   breathing = true,
+  accentColor,
+  trackColor,
+  surfaceColor,
   children,
 }: FocusRingProgressProps) {
   const { colors } = useTheme();
   const styles = useThemeStyles(createStyles);
   const clamped = Math.max(0, Math.min(1, progress));
   const half = size / 2;
+
+  const activeStroke = accentColor ?? colors.primaryText;
+  const idleTrack = trackColor ?? colors.surfaceMuted;
+  const dialSurface = surfaceColor ?? colors.surface;
 
   const rightDeg = -135 + Math.min(clamped, 0.5) * 2 * 180;
   const leftDeg = -135 + Math.max(0, clamped - 0.5) * 2 * 180;
@@ -62,11 +72,11 @@ export function FocusRingProgress({
 
   const haloScale = breathAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [1, 1.04],
+    outputRange: [1, 1.05],
   });
   const haloOpacity = breathAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.32, 0.1],
+    outputRange: [0.34, 0.08],
   });
 
   const ringBaseStyle = {
@@ -76,17 +86,20 @@ export function FocusRingProgress({
     borderWidth: strokeWidth,
   };
 
+  const innerBezelSize = size - strokeWidth * 2 - 14;
+  const centerInset = strokeWidth + 12;
+
   return (
-    <View style={[styles.outerWrap, { width: size + 24, height: size + 24 }]}>
+    <View style={[styles.outerWrap, { width: size + 28, height: size + 28 }]}>
       <Animated.View
         pointerEvents="none"
         style={[
           styles.halo,
           {
-            width: size + 16,
-            height: size + 16,
-            borderRadius: (size + 16) / 2,
-            borderColor: colors.primaryBorder,
+            width: size + 18,
+            height: size + 18,
+            borderRadius: (size + 18) / 2,
+            borderColor: activeStroke,
             opacity: breathing ? haloOpacity : 0,
             transform: [{ scale: haloScale }],
           },
@@ -99,8 +112,8 @@ export function FocusRingProgress({
             ringBaseStyle,
             {
               position: 'absolute',
-              borderColor: colors.surfaceMuted,
-              backgroundColor: colors.surface,
+              borderColor: idleTrack,
+              backgroundColor: dialSurface,
             },
           ]}
         />
@@ -115,8 +128,8 @@ export function FocusRingProgress({
               {
                 position: 'absolute',
                 left: -half,
-                borderTopColor: colors.primaryText,
-                borderRightColor: colors.primaryText,
+                borderTopColor: activeStroke,
+                borderRightColor: activeStroke,
                 borderBottomColor: 'transparent',
                 borderLeftColor: 'transparent',
                 transform: [{ rotate: `${rightDeg}deg` }],
@@ -136,8 +149,8 @@ export function FocusRingProgress({
                 {
                   position: 'absolute',
                   left: 0,
-                  borderBottomColor: colors.primaryText,
-                  borderLeftColor: colors.primaryText,
+                  borderBottomColor: activeStroke,
+                  borderLeftColor: activeStroke,
                   borderTopColor: 'transparent',
                   borderRightColor: 'transparent',
                   transform: [{ rotate: `${leftDeg}deg` }],
@@ -147,11 +160,27 @@ export function FocusRingProgress({
           </View>
         ) : null}
 
+        {/* Subtle precision inner bezel */}
+        <View
+          pointerEvents="none"
+          style={[
+            styles.innerBezel,
+            {
+              width: innerBezelSize,
+              height: innerBezelSize,
+              borderRadius: innerBezelSize / 2,
+            },
+          ]}
+        />
+
         <View
           style={[
             styles.centerContent,
             {
-              inset: strokeWidth + 8,
+              top: centerInset,
+              right: centerInset,
+              bottom: centerInset,
+              left: centerInset,
             },
           ]}
         >
@@ -162,7 +191,7 @@ export function FocusRingProgress({
   );
 }
 
-const createStyles = (_colors: ThemeColors) =>
+const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     outerWrap: {
       alignItems: 'center',
@@ -170,7 +199,7 @@ const createStyles = (_colors: ThemeColors) =>
     },
     halo: {
       position: 'absolute',
-      borderWidth: 1,
+      borderWidth: 1.5,
     },
     ringContainer: {
       alignItems: 'center',
@@ -182,10 +211,16 @@ const createStyles = (_colors: ThemeColors) =>
       top: 0,
       overflow: 'hidden',
     },
+    innerBezel: {
+      position: 'absolute',
+      borderWidth: 1,
+      borderColor: colors.border,
+      opacity: 0.65,
+    },
     centerContent: {
       position: 'absolute',
       alignItems: 'center',
       justifyContent: 'center',
-      paddingHorizontal: 16,
+      paddingHorizontal: 14,
     },
   });

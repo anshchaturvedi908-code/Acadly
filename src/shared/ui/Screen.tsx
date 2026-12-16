@@ -24,7 +24,7 @@ interface ScreenProps {
 }
 
 /**
- * Root screen container applying the Warm Stationery / Quiet Studio canvas,
+ * Root screen container using compact 16pt focus-app gutters,
  * top offline pill, KeyboardAvoidingView + ScrollView, and SafeArea rhythm.
  */
 export function Screen({ children, scrollable = true, style }: ScreenProps) {
@@ -73,12 +73,12 @@ const createStyles = (colors: ThemeColors) =>
     },
     container: {
       flex: 1,
-      paddingHorizontal: spacing.xl,
-      paddingVertical: spacing.lg,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
     },
     scrollContent: {
       flexGrow: 1,
-      paddingHorizontal: spacing.xl,
-      paddingTop: spacing.xl,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.lg,
     },
   });

@@ -139,18 +139,7 @@ async function executeAuthCallback(url: string): Promise<AuthCallbackResult> {
   return { handled: false, isRecovery: false };
 }
 
-function isRecoveryCallbackUrl(url: string): boolean {
-  try {
-    const parsedUrl = new URL(url);
-    const hashParams = new URLSearchParams(parsedUrl.hash.replace(/^#/, ''));
-    return (
-      (parsedUrl.searchParams.get('type') ?? hashParams.get('type')) ===
-      'recovery'
-    );
-  } catch {
-    return false;
-  }
-}
+
 
 /**
  * Completes a Supabase Auth session from an OAuth, email-confirmation, OTP

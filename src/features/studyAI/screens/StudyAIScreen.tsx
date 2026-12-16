@@ -63,6 +63,14 @@ function formatFileSize(bytes?: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function formatFocusTotal(totalMinutes: number): string {
+  const safe = Math.max(0, Math.round(totalMinutes));
+  const hrs = Math.floor(safe / 60);
+  const mins = safe % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(hrs)}h ${pad(mins)}m`;
+}
+
 function resolveFileBadge(name: string): string {
   const lower = name.toLowerCase();
   if (lower.endsWith('.pdf')) {
@@ -98,6 +106,9 @@ const SessionHistoryRow = React.memo(function SessionHistoryRow({
     Boolean(session.ends_at) &&
     new Date(session.ends_at!).getTime() <= Date.now();
 
+  const isRunning = session.status === 'active' && !isExpiredActive;
+  const isQuizPending = session.status === 'quiz_ready' || isExpiredActive;
+
   const statusLabel = isExpiredActive
     ? 'Quiz ready'
     : SESSION_STATUS_LABELS[session.status];
@@ -107,7 +118,7 @@ const SessionHistoryRow = React.memo(function SessionHistoryRow({
       ? `${session.quiz_score}/10`
       : session.status === 'abandoned'
         ? 'Ended'
-        : session.status === 'active' && !isExpiredActive
+        : isRunning
           ? 'Resume'
           : session.status === 'setup'
             ? 'Tutor'
@@ -121,6 +132,18 @@ const SessionHistoryRow = React.memo(function SessionHistoryRow({
       scaleTo={0.98}
       style={styles.historyRow}
     >
+      <View
+        style={[
+          styles.statusBar,
+          isRunning
+            ? styles.statusBarLive
+            : isQuizPending
+              ? styles.statusBarAccent
+              : session.status === 'completed'
+                ? styles.statusBarDone
+                : styles.statusBarMuted,
+        ]}
+      />
       <View style={styles.historyMeta}>
         <Text
           style={styles.historyTitle}
@@ -141,8 +164,23 @@ const SessionHistoryRow = React.memo(function SessionHistoryRow({
             : ''}
         </Text>
       </View>
-      <View style={styles.scorePill}>
-        <Text style={[styles.scoreBadgeText, tabularNums]}>{badgeText}</Text>
+      <View
+        style={[
+          styles.scorePill,
+          isQuizPending && styles.scorePillAccent,
+          session.status === 'abandoned' && styles.scorePillMuted,
+        ]}
+      >
+        <Text
+          style={[
+            styles.scoreBadgeText,
+            tabularNums,
+            isQuizPending && styles.scoreBadgeTextAccent,
+            session.status === 'abandoned' && styles.scoreBadgeTextMuted,
+          ]}
+        >
+          {badgeText}
+        </Text>
       </View>
     </PressableScale>
   );
@@ -186,6 +224,30 @@ export function StudyAIScreen({ navigation }: Props) {
       ),
     [sessions],
   );
+
+  const dashboardMetrics = useMemo(() => {
+    const sprintSessions = sessions.filter((s) => s.status !== 'setup');
+    const loggedMinutes = sprintSessions.reduce((total, s) => {
+      if (s.status === 'completed' || s.status === 'quiz_ready') {
+        return total + (s.duration_minutes || 0);
+      }
+      return total;
+    }, 0);
+    const scored = sprintSessions.filter((s) => s.quiz_score !== null);
+    const avgScore =
+      scored.length > 0
+        ? (
+            scored.reduce((sum, s) => sum + (s.quiz_score ?? 0), 0) /
+            scored.length
+          ).toFixed(1)
+        : null;
+
+    return {
+      loggedMinutes,
+      sprintCount: sprintSessions.length,
+      avgScore,
+    };
+  }, [sessions]);
 
   const tutor = useStudyTutorController({
     userId,
@@ -308,13 +370,15 @@ export function StudyAIScreen({ navigation }: Props) {
     [navigation, openSessionTutor],
   );
 
+  const strictShieldEnabled = focusPrefs?.strict_mode_enabled ?? true;
+
   const ctaLabel = isOffline
     ? 'Offline · Reconnect to Start'
     : !isDurationValid
       ? 'Enter Duration (5–180 min)'
       : !hasRequiredMaterial
         ? 'Add Study Material Above'
-        : `Start Focus Session (${durationMinutes}m)`;
+        : `Start Focus Sprint (${durationMinutes}m)`;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
@@ -328,32 +392,107 @@ export function StudyAIScreen({ navigation }: Props) {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.headerRow}>
-            <View style={styles.headerCopy}>
-              <Text style={styles.title} accessibilityRole="header">
-                Study with AI
+          {/* YPT-Style Focus Studio Hero Card */}
+          <View style={styles.heroCard}>
+            <View style={styles.heroTopRow}>
+              <View style={styles.heroTrackTag}>
+                <View style={styles.heroLiveDot} />
+                <Text
+                  style={styles.heroTrackText}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
+                  {profile?.study_niche ?? 'Focus AI Studio'}
+                </Text>
+              </View>
+
+              <PressableScale
+                accessibilityLabel="Open AI Study Tutor"
+                hitSlop={4}
+                onPress={tutor.openTutor}
+                scaleTo={0.96}
+                style={styles.heroTutorBtn}
+              >
+                <View style={styles.tutorDot} />
+                <Text style={styles.heroTutorText}>AI Tutor</Text>
+              </PressableScale>
+            </View>
+
+            <View style={styles.heroMetricBlock}>
+              <Text style={styles.heroEyebrow} accessibilityRole="header">
+                FOCUS LOGGED
               </Text>
-              <Text style={styles.subtitle}>
-                {profile?.study_niche
-                  ? `${profile.study_niche} focus sprint · 10-question check`
-                  : 'Deep focus sprint · 10-question comprehension check'}
+              <Text style={[styles.heroTimerReadout, tabularNums]}>
+                {formatFocusTotal(dashboardMetrics.loggedMinutes)}
+              </Text>
+              <Text style={styles.heroSubcopy}>
+                Deep focus sprint + 10-question AI comprehension check
               </Text>
             </View>
 
-            <PressableScale
-              accessibilityLabel="Open AI Study Tutor"
-              hitSlop={4}
-              onPress={tutor.openTutor}
-              scaleTo={0.96}
-              style={styles.tutorChip}
-            >
-              <View style={styles.tutorDot} />
-              <Text style={styles.tutorChipText}>AI Tutor</Text>
-            </PressableScale>
+            {/* 3-Column Bento Telemetry */}
+            <View style={styles.heroBentoRow}>
+              <View style={styles.heroBentoItem}>
+                <Text style={styles.heroBentoLabel}>Sprints</Text>
+                <Text style={[styles.heroBentoValue, tabularNums]}>
+                  {dashboardMetrics.sprintCount}
+                </Text>
+              </View>
+              <View style={styles.heroBentoDivider} />
+              <View style={styles.heroBentoItem}>
+                <Text style={styles.heroBentoLabel}>Avg Quiz</Text>
+                <Text style={[styles.heroBentoAccent, tabularNums]}>
+                  {dashboardMetrics.avgScore
+                    ? `${dashboardMetrics.avgScore}/10`
+                    : '--'}
+                </Text>
+              </View>
+              <View style={styles.heroBentoDivider} />
+              <View style={styles.heroBentoItem}>
+                <Text style={styles.heroBentoLabel}>Shield</Text>
+                <Text style={styles.heroBentoValue}>
+                  {strictShieldEnabled ? 'Armed' : 'Paused'}
+                </Text>
+              </View>
+            </View>
+
+            {activeRunningSession ? (
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityLabel={`Resume active session ${activeRunningSession.title}`}
+                onPress={() =>
+                  navigation.navigate('StudySessionTimer', {
+                    sessionId: activeRunningSession.id,
+                  })
+                }
+                scaleTo={0.98}
+                style={styles.resumeStrip}
+              >
+                <View style={styles.resumeCopy}>
+                  <Text style={styles.resumeEyebrow}>LIVE SPRINT ACTIVE</Text>
+                  <Text
+                    style={styles.resumeTitle}
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                  >
+                    {activeRunningSession.title}
+                  </Text>
+                </View>
+                <View style={styles.resumePill}>
+                  <Text style={styles.resumePillText}>Resume</Text>
+                </View>
+              </PressableScale>
+            ) : null}
           </View>
 
           {error ? <StatusBanner message={error} tone="error" /> : null}
 
+          {/* Bento Sprint Composer */}
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionEyebrow}>NEW FOCUS SPRINT</Text>
+            <Text style={[styles.sectionMeta, tabularNums]}>
+              {durationMinutes ? `${durationMinutes} min target` : '5–180 min'}
+            </Text>
           <VoiceTutorCard
             userId={userId}
             aiTutorName={profile?.ai_tutor_name ?? 'Anti-Gravity'}
@@ -370,13 +509,13 @@ export function StudyAIScreen({ navigation }: Props) {
             <Text style={styles.stepTitle}>Study Material</Text>
           </View>
 
-          <View style={styles.sectionCard}>
+          <View style={styles.composerCard}>
             <View style={styles.segmentTrack} accessibilityRole="tablist">
               {(
                 [
                   { id: 'topic', label: 'Topic' },
-                  { id: 'notes', label: 'Paste Notes' },
-                  { id: 'file', label: 'Upload File' },
+                  { id: 'notes', label: 'Notes' },
+                  { id: 'file', label: 'File' },
                 ] as const
               ).map((tab) => {
                 const active = sourceType === tab.id;
@@ -417,9 +556,7 @@ export function StudyAIScreen({ navigation }: Props) {
               onChangeText={setSubjectTopic}
               returnKeyType={sourceType === 'topic' ? 'done' : 'next'}
               placeholder="e.g., Operating Systems — Deadlocks"
-              containerStyle={
-                sourceType === 'topic' ? styles.noBottomMargin : undefined
-              }
+              containerStyle={styles.noBottomMargin}
             />
 
             {sourceType === 'notes' ? (
@@ -504,103 +641,88 @@ export function StudyAIScreen({ navigation }: Props) {
                 </PressableScale>
               )
             ) : null}
-          </View>
 
-          {/* Step 2: Duration */}
-          <View style={styles.stepHeader}>
-            <View style={styles.stepPill}>
-              <Text style={[styles.stepPillText, tabularNums]}>02</Text>
-            </View>
-            <Text style={styles.stepTitle}>Sprint Duration</Text>
-          </View>
+            <View style={styles.cardDivider} />
 
-          <View style={styles.sectionCard}>
-            <View style={styles.presetRow}>
-              {DURATION_PRESETS.map((mins) => {
-                const active = durationMinutes === mins;
-                return (
-                  <PressableScale
-                    key={mins}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${mins} minutes`}
-                    accessibilityState={{ selected: active }}
-                    onPress={() => applyMinutes(mins)}
-                    scaleTo={0.96}
-                    style={[
-                      styles.presetChip,
-                      active && styles.presetChipActive,
-                    ]}
-                  >
-                    <Text
+            {/* Duration Presets + Fine Stepper */}
+            <View style={styles.durationBlock}>
+              <Text style={styles.subLabel}>Duration</Text>
+              <View style={styles.presetRow}>
+                {DURATION_PRESETS.map((mins) => {
+                  const active = durationMinutes === mins;
+                  return (
+                    <PressableScale
+                      key={mins}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${mins} minutes`}
+                      accessibilityState={{ selected: active }}
+                      onPress={() => applyMinutes(mins)}
+                      scaleTo={0.96}
                       style={[
-                        styles.presetText,
-                        tabularNums,
-                        active && styles.presetTextActive,
+                        styles.presetChip,
+                        active && styles.presetChipActive,
                       ]}
                     >
-                      {mins}m
-                    </Text>
-                  </PressableScale>
-                );
-              })}
-            </View>
-
-            <View style={styles.stepperContainer}>
-              <PressableScale
-                accessibilityLabel="Decrease by 5 minutes"
-                onPress={() => handleStepMinutes(-5)}
-                scaleTo={0.95}
-                style={styles.stepAdjustBtn}
-              >
-                <Text style={[styles.stepAdjustText, tabularNums]}>− 5m</Text>
-              </PressableScale>
-
-              <View style={styles.stepperCenter}>
-                <TextInput
-                  accessibilityLabel="Custom study minutes"
-                  value={customMinutesText}
-                  onChangeText={handleCustomMinutesChange}
-                  keyboardType="number-pad"
-                  returnKeyType="done"
-                  placeholder="25"
-                  placeholderTextColor={colors.textMuted}
-                  keyboardAppearance={isDark ? 'dark' : 'light'}
-                  maxLength={3}
-                  style={[styles.stepperValueInput, tabularNums]}
-                />
-                <Text style={styles.stepperUnit}>min</Text>
+                      <Text
+                        style={[
+                          styles.presetText,
+                          tabularNums,
+                          active && styles.presetTextActive,
+                        ]}
+                      >
+                        {mins}m
+                      </Text>
+                    </PressableScale>
+                  );
+                })}
               </View>
 
-              <PressableScale
-                accessibilityLabel="Increase by 5 minutes"
-                onPress={() => handleStepMinutes(5)}
-                scaleTo={0.95}
-                style={styles.stepAdjustBtn}
-              >
-                <Text style={[styles.stepAdjustText, tabularNums]}>+ 5m</Text>
-              </PressableScale>
-            </View>
+              <View style={styles.stepperContainer}>
+                <PressableScale
+                  accessibilityLabel="Decrease by 5 minutes"
+                  onPress={() => handleStepMinutes(-5)}
+                  scaleTo={0.95}
+                  style={styles.stepAdjustBtn}
+                >
+                  <Text style={[styles.stepAdjustText, tabularNums]}>− 5m</Text>
+                </PressableScale>
 
-            {customMinutesText.length > 0 && !isDurationValid ? (
-              <Text style={styles.durationError}>
-                Enter a sprint length between 5 and 180 minutes.
-              </Text>
-            ) : (
-              <Text style={styles.durationHint}>
-                Adjustable in 5-minute steps from 5m up to 3 hours (180m).
-              </Text>
-            )}
+                <View style={styles.stepperCenter}>
+                  <TextInput
+                    accessibilityLabel="Custom study minutes"
+                    value={customMinutesText}
+                    onChangeText={handleCustomMinutesChange}
+                    keyboardType="number-pad"
+                    returnKeyType="done"
+                    placeholder="25"
+                    placeholderTextColor={colors.textMuted}
+                    keyboardAppearance={isDark ? 'dark' : 'light'}
+                    maxLength={3}
+                    style={[styles.stepperValueInput, tabularNums]}
+                  />
+                  <Text style={styles.stepperUnit}>min</Text>
+                </View>
+
+                <PressableScale
+                  accessibilityLabel="Increase by 5 minutes"
+                  onPress={() => handleStepMinutes(5)}
+                  scaleTo={0.95}
+                  style={styles.stepAdjustBtn}
+                >
+                  <Text style={[styles.stepAdjustText, tabularNums]}>+ 5m</Text>
+                </PressableScale>
+              </View>
+
+              {customMinutesText.length > 0 && !isDurationValid ? (
+                <Text style={styles.durationError}>
+                  Enter a sprint length between 5 and 180 minutes.
+                </Text>
+              ) : null}
+            </View>
           </View>
 
-          {/* Step 3: Focus Mode & Shield */}
-          <View style={styles.stepHeader}>
-            <View style={styles.stepPill}>
-              <Text style={[styles.stepPillText, tabularNums]}>03</Text>
-            </View>
-            <Text style={styles.stepTitle}>Focus Shield</Text>
-          </View>
-
-          <View style={styles.sectionCard}>
+          {/* Compact Focus Shield Strip */}
+          <View style={styles.shieldCard}>
             {isPrefsError ? (
               <View style={styles.prefsErrorRow}>
                 <Text style={styles.errorText}>
@@ -613,58 +735,66 @@ export function StudyAIScreen({ navigation }: Props) {
                 />
               </View>
             ) : (
-              <View style={styles.shieldSummaryRow}>
-                <View
-                  style={[
-                    styles.shieldDot,
-                    (focusPrefs?.strict_mode_enabled ?? true)
-                      ? styles.shieldDotActive
-                      : styles.shieldDotMuted,
-                  ]}
-                />
-                <View style={styles.shieldCopy}>
-                  <Text style={styles.shieldStatusTitle}>
-                    {(focusPrefs?.strict_mode_enabled ?? true)
-                      ? 'Strict App Blocking Armed'
-                      : 'Strict Blocking Paused'}
-                  </Text>
-                  <Text
-                    style={styles.shieldSubtitle}
-                    numberOfLines={1}
-                    ellipsizeMode="tail"
-                  >
-                    Allowed:{' '}
-                    {(
-                      focusPrefs?.whitelisted_apps ?? [
-                        'phone',
-                        'messages',
-                        'calculator',
-                        'emergency',
-                      ]
-                    ).join(' · ')}
-                  </Text>
+              <>
+                <View style={styles.shieldSummaryRow}>
+                  <View
+                    style={[
+                      styles.shieldDot,
+                      strictShieldEnabled
+                        ? styles.shieldDotActive
+                        : styles.shieldDotMuted,
+                    ]}
+                  />
+                  <View style={styles.shieldCopy}>
+                    <Text style={styles.shieldStatusTitle}>
+                      {strictShieldEnabled
+                        ? 'Focus Shield Armed'
+                        : 'Strict Blocking Paused'}
+                    </Text>
+                    <Text
+                      style={styles.shieldSubtitle}
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
+                    >
+                      Allowed:{' '}
+                      {(
+                        focusPrefs?.whitelisted_apps ?? [
+                          'phone',
+                          'messages',
+                          'calculator',
+                          'emergency',
+                        ]
+                      ).join(' · ')}
+                    </Text>
+                  </View>
                 </View>
-              </View>
-            )}
 
-            <View style={styles.focusLinksRow}>
-              <Button
-                label="Whitelist Apps"
-                variant="secondary"
-                onPress={() => navigation.navigate('FocusWhitelist')}
-                style={styles.halfBtn}
-              />
-              <Button
-                label="OS Permissions"
-                variant="secondary"
-                onPress={() => navigation.navigate('FocusPermissions')}
-                style={styles.halfBtn}
-              />
-            </View>
+                <View style={styles.focusLinksRow}>
+                  <Button
+                    label="Whitelist"
+                    variant="secondary"
+                    onPress={() => navigation.navigate('FocusWhitelist')}
+                    style={styles.halfBtn}
+                  />
+                  <Button
+                    label="Permissions"
+                    variant="secondary"
+                    onPress={() => navigation.navigate('FocusPermissions')}
+                    style={styles.halfBtn}
+                  />
+                </View>
+              </>
+            )}
           </View>
 
-          {/* Recent Study History */}
-          <Text style={styles.historySectionLabel}>Recent Sessions</Text>
+          {/* YPT-Style Study Log */}
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionEyebrow}>RECENT STUDY LOG</Text>
+            <Text style={[styles.sectionMeta, tabularNums]}>
+              {sessions.length} entries
+            </Text>
+          </View>
+
           <View style={styles.historyCard}>
             {isHistoryLoading ? (
               <Text style={styles.muted}>Loading sessions...</Text>
@@ -751,81 +881,194 @@ const createStyles = (colors: ThemeColors) =>
       flex: 1,
     },
     scrollContent: {
-      paddingHorizontal: spacing.xl,
-      paddingTop: spacing.lg,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.md,
       paddingBottom: spacing.xxl,
     },
-    headerRow: {
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      justifyContent: 'space-between',
+    heroCard: {
+      backgroundColor: colors.timerCard,
+      borderWidth: 1,
+      borderColor: colors.timerCardBorder,
+      borderRadius: 22,
+      padding: spacing.lg,
+      marginBottom: spacing.lg,
       gap: spacing.md,
-      marginBottom: spacing.xl,
     },
-    headerCopy: {
-      flex: 1,
-      gap: spacing.xs,
+    heroTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
     },
-    title: {
-      ...typography.title,
-      fontSize: 26,
-      color: colors.text,
-    },
-    subtitle: {
-      ...typography.body,
-      fontSize: 14,
-      color: colors.textSecondary,
-    },
-    tutorChip: {
+    heroTrackTag: {
+      flexShrink: 1,
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.xs,
-      minHeight: 40,
+      backgroundColor: colors.videoTileStatusBg,
+      borderWidth: 1,
+      borderColor: colors.videoTileStatusBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 6,
+    },
+    heroLiveDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+      backgroundColor: colors.timerCardAccent,
+    },
+    heroTrackText: {
+      fontSize: 12,
+      lineHeight: 16,
+      fontWeight: '600',
+      color: colors.timerCardText,
+    },
+    heroTutorBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      minHeight: 34,
       paddingHorizontal: spacing.md,
       borderRadius: radii.pill,
-      backgroundColor: colors.surface,
+      backgroundColor: colors.videoTileSageBg,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.videoTileSageBorder,
     },
     tutorDot: {
-      width: 8,
-      height: 8,
-      borderRadius: 4,
-      backgroundColor: colors.primaryText,
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+      backgroundColor: colors.timerCardAccent,
     },
-    tutorChipText: {
-      ...typography.caption,
-      fontWeight: '600',
-      color: colors.text,
+    heroTutorText: {
+      fontSize: 12,
+      lineHeight: 16,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
     },
-    stepHeader: {
+    heroMetricBlock: {
+      alignItems: 'center',
+      paddingVertical: spacing.xs,
+      gap: 4,
+    },
+    heroEyebrow: {
+      fontSize: 11,
+      lineHeight: 14,
+      fontWeight: '700',
+      letterSpacing: 1.2,
+      color: colors.timerCardLabel,
+    },
+    heroTimerReadout: {
+      fontSize: 40,
+      lineHeight: 46,
+      fontWeight: '700',
+      letterSpacing: -1.1,
+      color: colors.timerCardText,
+    },
+    heroSubcopy: {
+      fontSize: 12,
+      lineHeight: 16,
+      color: colors.timerCardLabel,
+      textAlign: 'center',
+    },
+    heroBentoRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.sm,
-      marginBottom: spacing.sm,
+      borderTopWidth: 1,
+      borderTopColor: colors.timerCardBorder,
+      paddingTop: spacing.md,
     },
-    stepPill: {
-      backgroundColor: colors.primarySoft,
-      borderWidth: 1,
-      borderColor: colors.primaryBorder,
-      borderRadius: radii.sm,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: 2,
+    heroBentoItem: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 2,
     },
-    stepPillText: {
+    heroBentoDivider: {
+      width: 1,
+      height: 26,
+      backgroundColor: colors.timerCardBorder,
+    },
+    heroBentoLabel: {
       fontSize: 11,
+      lineHeight: 14,
+      fontWeight: '500',
+      color: colors.timerCardLabel,
+    },
+    heroBentoValue: {
+      fontSize: 15,
+      lineHeight: 20,
       fontWeight: '700',
-      color: colors.primaryText,
+      color: colors.timerCardText,
     },
-    stepTitle: {
-      ...typography.heading,
-      fontSize: 17,
-      color: colors.text,
+    heroBentoAccent: {
+      fontSize: 15,
+      lineHeight: 20,
+      fontWeight: '700',
+      color: colors.timerCardAccent,
     },
-    sectionCard: {
+    resumeStrip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.md,
+      backgroundColor: colors.videoTileSageBg,
+      borderWidth: 1,
+      borderColor: colors.videoTileSageBorder,
+      borderRadius: radii.md,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+    },
+    resumeCopy: {
+      flex: 1,
+      gap: 2,
+    },
+    resumeEyebrow: {
+      fontSize: 10,
+      lineHeight: 13,
+      fontWeight: '700',
+      letterSpacing: 0.9,
+      color: colors.timerCardAccent,
+    },
+    resumeTitle: {
+      fontSize: 14,
+      lineHeight: 19,
+      fontWeight: '600',
+      color: colors.timerCardText,
+    },
+    resumePill: {
+      backgroundColor: colors.primary,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 6,
+    },
+    resumePillText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.onPrimary,
+    },
+    sectionHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: spacing.sm,
+      paddingHorizontal: spacing.xs,
+    },
+    sectionEyebrow: {
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
+      letterSpacing: 0.9,
+      color: colors.textSecondary,
+    },
+    sectionMeta: {
+      ...typography.caption,
+      color: colors.textMuted,
+    },
+    composerCard: {
       ...hairline.card(colors),
       padding: spacing.lg,
-      marginBottom: spacing.xl,
+      marginBottom: spacing.md,
       gap: spacing.md,
     },
     segmentTrack: {
@@ -839,7 +1082,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     segmentTab: {
       flex: 1,
-      minHeight: 40,
+      minHeight: 38,
       borderRadius: radii.sm,
       alignItems: 'center',
       justifyContent: 'center',
@@ -880,7 +1123,7 @@ const createStyles = (colors: ThemeColors) =>
       fontWeight: '400',
     },
     notesInput: {
-      minHeight: 132,
+      minHeight: 120,
       backgroundColor: colors.background,
       borderWidth: 1,
       borderColor: colors.border,
@@ -893,7 +1136,7 @@ const createStyles = (colors: ThemeColors) =>
     dropZone: {
       alignItems: 'center',
       justifyContent: 'center',
-      paddingVertical: spacing.xl,
+      paddingVertical: spacing.lg,
       paddingHorizontal: spacing.lg,
       borderRadius: radii.lg,
       borderWidth: 1.5,
@@ -986,7 +1229,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     fileActionBtn: {
       flex: 1,
-      minHeight: 44,
+      minHeight: 42,
       borderRadius: radii.sm,
       backgroundColor: colors.surface,
       borderWidth: 1,
@@ -1008,13 +1251,23 @@ const createStyles = (colors: ThemeColors) =>
       fontWeight: '600',
       color: colors.dangerText,
     },
+    cardDivider: {
+      ...hairline.divider(colors),
+    },
+    durationBlock: {
+      gap: spacing.sm,
+    },
+    subLabel: {
+      ...typography.label,
+      color: colors.text,
+    },
     presetRow: {
       flexDirection: 'row',
-      gap: spacing.sm,
+      gap: spacing.xs,
     },
     presetChip: {
       flex: 1,
-      minHeight: 44,
+      minHeight: 40,
       borderRadius: radii.pill,
       borderWidth: 1,
       borderColor: colors.border,
@@ -1046,7 +1299,7 @@ const createStyles = (colors: ThemeColors) =>
       padding: spacing.xs,
     },
     stepAdjustBtn: {
-      minHeight: 44,
+      minHeight: 40,
       paddingHorizontal: spacing.md,
       borderRadius: radii.sm,
       backgroundColor: colors.surface,
@@ -1068,7 +1321,7 @@ const createStyles = (colors: ThemeColors) =>
       gap: spacing.xs,
     },
     stepperValueInput: {
-      minWidth: 48,
+      minWidth: 44,
       textAlign: 'center',
       fontSize: 20,
       fontWeight: '700',
@@ -1079,14 +1332,15 @@ const createStyles = (colors: ThemeColors) =>
       ...typography.caption,
       color: colors.textSecondary,
     },
-    durationHint: {
-      ...typography.caption,
-      color: colors.textSecondary,
-      fontWeight: '400',
-    },
     durationError: {
       ...typography.caption,
       color: colors.dangerText,
+    },
+    shieldCard: {
+      ...hairline.card(colors),
+      padding: spacing.md,
+      marginBottom: spacing.lg,
+      gap: spacing.md,
     },
     shieldSummaryRow: {
       flexDirection: 'row',
@@ -1133,18 +1387,10 @@ const createStyles = (colors: ThemeColors) =>
       ...typography.caption,
       color: colors.dangerText,
     },
-    historySectionLabel: {
-      ...typography.caption,
-      fontWeight: '600',
-      color: colors.textSecondary,
-      letterSpacing: 0.4,
-      marginBottom: spacing.sm,
-      marginLeft: spacing.xs,
-    },
     historyCard: {
       ...hairline.card(colors),
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs,
       marginBottom: spacing.md,
     },
     rowDivider: {
@@ -1157,6 +1403,23 @@ const createStyles = (colors: ThemeColors) =>
       justifyContent: 'space-between',
       paddingVertical: spacing.md,
       gap: spacing.md,
+    },
+    statusBar: {
+      width: 3.5,
+      height: 30,
+      borderRadius: radii.pill,
+    },
+    statusBarLive: {
+      backgroundColor: colors.timerCardAccent,
+    },
+    statusBarAccent: {
+      backgroundColor: colors.accent,
+    },
+    statusBarDone: {
+      backgroundColor: colors.primaryText,
+    },
+    statusBarMuted: {
+      backgroundColor: colors.border,
     },
     historyMeta: {
       flex: 1,
@@ -1177,17 +1440,30 @@ const createStyles = (colors: ThemeColors) =>
       borderWidth: 1,
       borderColor: colors.primaryBorder,
       borderRadius: radii.pill,
-      paddingHorizontal: spacing.sm,
+      paddingHorizontal: spacing.md,
       paddingVertical: spacing.xs,
+    },
+    scorePillAccent: {
+      backgroundColor: colors.accentSoft,
+      borderColor: colors.accentBorder,
+    },
+    scorePillMuted: {
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.border,
     },
     scoreBadgeText: {
       fontSize: 12,
       fontWeight: '700',
       color: colors.primaryText,
     },
+    scoreBadgeTextAccent: {
+      color: colors.accentText,
+    },
+    scoreBadgeTextMuted: {
+      color: colors.textSecondary,
+    },
     muted: {
       ...typography.body,
-      fontSize: 14,
       color: colors.textSecondary,
       paddingVertical: spacing.md,
     },
@@ -1199,7 +1475,7 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.surface,
       borderTopWidth: 1,
       borderTopColor: colors.border,
-      paddingHorizontal: spacing.xl,
+      paddingHorizontal: spacing.lg,
       paddingVertical: spacing.md,
     },
   });

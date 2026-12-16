@@ -17,6 +17,16 @@ const NICHE_SUBTITLES: Record<StudyNiche, string> = {
   Other: 'Custom Track',
 };
 
+const NICHE_CODES: Record<StudyNiche, string> = {
+  Engineering: 'ENG',
+  Medical: 'MED',
+  UPSC: 'IAS',
+  Coding: 'DEV',
+  Finance: 'FIN',
+  Law: 'LAW',
+  Other: 'GEN',
+};
+
 interface NicheSelectorProps {
   value: StudyNiche | null;
   onChange: (niche: StudyNiche) => void;
@@ -26,7 +36,7 @@ interface NicheSelectorProps {
 }
 
 /**
- * Tactile study-niche selector supporting compact pill chips or a 2-column card grid.
+ * Tactile study-track selector supporting crisp filter pills or a 2-column Bento grid.
  */
 export function NicheSelector({
   value,
@@ -40,7 +50,17 @@ export function NicheSelector({
 
   return (
     <View style={hideLabel ? styles.compactContainer : styles.container}>
-      {!hideLabel ? <Text style={styles.label}>Study Niche</Text> : null}
+      {!hideLabel ? (
+        <View style={styles.labelRow}>
+          <Text style={styles.label}>Study Track</Text>
+          {value ? (
+            <View style={styles.selectedPill}>
+              <View style={styles.selectedDot} />
+              <Text style={styles.selectedPillText}>{value}</Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
 
       <View
         style={isGrid ? styles.cardGrid : styles.chipRow}
@@ -62,14 +82,22 @@ export function NicheSelector({
                 style={[styles.cardItem, selected && styles.cardItemSelected]}
               >
                 <View style={styles.cardTopRow}>
-                  <Text
+                  <View
                     style={[
-                      styles.cardTitle,
-                      selected && styles.cardTitleSelected,
+                      styles.codeBadge,
+                      selected && styles.codeBadgeSelected,
                     ]}
                   >
-                    {niche}
-                  </Text>
+                    <Text
+                      style={[
+                        styles.codeBadgeText,
+                        selected && styles.codeBadgeTextSelected,
+                      ]}
+                    >
+                      {NICHE_CODES[niche]}
+                    </Text>
+                  </View>
+
                   <View
                     style={[
                       styles.radioOuter,
@@ -79,15 +107,27 @@ export function NicheSelector({
                     {selected ? <View style={styles.radioInner} /> : null}
                   </View>
                 </View>
-                <Text
-                  style={[
-                    styles.cardSubtitle,
-                    selected && styles.cardSubtitleSelected,
-                  ]}
-                  numberOfLines={1}
-                >
-                  {NICHE_SUBTITLES[niche]}
-                </Text>
+
+                <View style={styles.cardBody}>
+                  <Text
+                    style={[
+                      styles.cardTitle,
+                      selected && styles.cardTitleSelected,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {niche}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.cardSubtitle,
+                      selected && styles.cardSubtitleSelected,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {NICHE_SUBTITLES[niche]}
+                  </Text>
+                </View>
               </PressableScale>
             );
           }
@@ -99,9 +139,10 @@ export function NicheSelector({
               accessibilityLabel={niche}
               accessibilityState={{ selected }}
               onPress={() => onChange(niche)}
-              scaleTo={0.97}
+              scaleTo={0.96}
               style={[styles.chip, selected && styles.chipSelected]}
             >
+              {selected ? <View style={styles.chipDot} /> : null}
               <Text
                 style={[styles.chipText, selected && styles.chipTextSelected]}
               >
@@ -130,10 +171,38 @@ const createStyles = (colors: ThemeColors) =>
     compactContainer: {
       marginBottom: 0,
     },
+    labelRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: spacing.sm,
+      gap: spacing.sm,
+    },
     label: {
       ...typography.label,
-      color: colors.text,
-      marginBottom: spacing.sm,
+      color: colors.textSecondary,
+    },
+    selectedPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: colors.primarySoft,
+      borderWidth: 1,
+      borderColor: colors.primaryBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 2,
+    },
+    selectedDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: colors.primaryText,
+    },
+    selectedPillText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.primaryText,
     },
     chipRow: {
       flexDirection: 'row',
@@ -141,27 +210,36 @@ const createStyles = (colors: ThemeColors) =>
       gap: spacing.sm,
     },
     chip: {
-      minHeight: 44,
+      minHeight: 40,
+      flexDirection: 'row',
+      alignItems: 'center',
       justifyContent: 'center',
-      paddingHorizontal: spacing.lg,
+      gap: 6,
+      paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
       borderRadius: radii.pill,
-      backgroundColor: colors.surface,
+      backgroundColor: colors.background,
       borderWidth: 1,
       borderColor: colors.border,
     },
     chipSelected: {
-      backgroundColor: colors.primarySoft,
-      borderColor: colors.primaryText,
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
+    },
+    chipDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: colors.onPrimary,
     },
     chipText: {
       fontSize: 13,
-      fontWeight: '500',
+      fontWeight: '600',
       color: colors.textSecondary,
     },
     chipTextSelected: {
-      color: colors.primaryText,
-      fontWeight: '600',
+      color: colors.onPrimary,
+      fontWeight: '700',
     },
     cardGrid: {
       flexDirection: 'row',
@@ -171,14 +249,15 @@ const createStyles = (colors: ThemeColors) =>
     cardItem: {
       flexGrow: 1,
       flexBasis: '46%',
-      minHeight: 68,
+      minHeight: 82,
       justifyContent: 'space-between',
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.md,
       borderRadius: radii.md,
-      backgroundColor: colors.surface,
+      backgroundColor: colors.background,
       borderWidth: 1,
       borderColor: colors.border,
+      gap: spacing.sm,
     },
     cardItemSelected: {
       backgroundColor: colors.primarySoft,
@@ -191,40 +270,68 @@ const createStyles = (colors: ThemeColors) =>
       justifyContent: 'space-between',
       gap: spacing.xs,
     },
+    codeBadge: {
+      backgroundColor: colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 6,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+    },
+    codeBadgeSelected: {
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
+    },
+    codeBadgeText: {
+      fontSize: 10,
+      fontWeight: '700',
+      letterSpacing: 0.6,
+      color: colors.textMuted,
+    },
+    codeBadgeTextSelected: {
+      color: colors.onPrimary,
+    },
+    cardBody: {
+      gap: 2,
+    },
     cardTitle: {
       ...typography.subheading,
+      fontSize: 14,
       color: colors.text,
     },
     cardTitleSelected: {
       color: colors.primaryText,
+      fontWeight: '700',
     },
     cardSubtitle: {
       ...typography.caption,
+      fontSize: 11,
       color: colors.textMuted,
-      marginTop: spacing.xs,
       fontWeight: '400',
     },
     cardSubtitleSelected: {
-      color: colors.primaryText,
+      color: colors.textSecondary,
       fontWeight: '500',
     },
     radioOuter: {
-      width: 16,
-      height: 16,
-      borderRadius: 8,
+      width: 18,
+      height: 18,
+      borderRadius: 9,
       borderWidth: 1.5,
       borderColor: colors.border,
       alignItems: 'center',
       justifyContent: 'center',
+      backgroundColor: colors.surface,
     },
     radioOuterSelected: {
-      borderColor: colors.primaryText,
+      borderColor: colors.primary,
+      backgroundColor: colors.primary,
     },
     radioInner: {
-      width: 8,
-      height: 8,
-      borderRadius: 4,
-      backgroundColor: colors.primaryText,
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: colors.onPrimary,
     },
     errorRow: {
       flexDirection: 'row',

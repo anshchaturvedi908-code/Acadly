@@ -31,8 +31,8 @@ interface InputProps extends TextInputProps {
 }
 
 /**
- * Editorial form input with animated focus border transition, generous padding,
- * clear label hierarchy, optional inline header action, and inline validation.
+ * Recessed focus-studio input with smooth border & surface focus transitions,
+ * crisp tabular numerals for numeric keyboards, and inline validation.
  */
 export const Input = React.forwardRef<TextInput, InputProps>(function Input(
   {
@@ -45,6 +45,7 @@ export const Input = React.forwardRef<TextInput, InputProps>(function Input(
     style,
     accessibilityLabel,
     autoCorrect,
+    editable = true,
     keyboardType,
     onFocus,
     onBlur,
@@ -58,6 +59,7 @@ export const Input = React.forwardRef<TextInput, InputProps>(function Input(
   const focusAnim = useRef(new Animated.Value(0)).current;
 
   const hasError = Boolean(error);
+  const isDisabled = editable === false;
   const isNumericInput =
     keyboardType === 'numeric' ||
     keyboardType === 'number-pad' ||
@@ -83,6 +85,11 @@ export const Input = React.forwardRef<TextInput, InputProps>(function Input(
     outputRange: [colors.border, colors.borderFocused],
   });
 
+  const animatedBgColor = focusAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [colors.background, colors.surface],
+  });
+
   return (
     <View style={[styles.container, containerStyle]}>
       <View style={styles.labelRow}>
@@ -91,6 +98,7 @@ export const Input = React.forwardRef<TextInput, InputProps>(function Input(
             styles.label,
             focused && !hasError && styles.labelFocused,
             hasError && styles.labelError,
+            isDisabled && styles.labelDisabled,
           ]}
         >
           {label}
@@ -102,6 +110,7 @@ export const Input = React.forwardRef<TextInput, InputProps>(function Input(
             accessibilityLabel={labelActionLabel}
             hitSlop={{ top: 10, bottom: 10, left: 12, right: 12 }}
             onPress={onLabelActionPress}
+            style={styles.labelActionPill}
           >
             <Text style={styles.labelAction}>{labelActionLabel}</Text>
           </Pressable>
@@ -111,15 +120,23 @@ export const Input = React.forwardRef<TextInput, InputProps>(function Input(
       <Animated.View
         style={[
           styles.fieldFrame,
+          isDisabled && styles.fieldFrameDisabled,
           hasError
             ? styles.fieldFrameError
-            : { borderColor: animatedBorderColor },
+            : {
+                borderColor: animatedBorderColor,
+                backgroundColor: isDisabled
+                  ? colors.surfaceMuted
+                  : animatedBgColor,
+              },
         ]}
       >
         <TextInput
           ref={ref}
+          editable={editable}
           accessibilityLabel={accessibilityLabel ?? label}
           placeholderTextColor={colors.textMuted}
+          selectionColor={colors.primaryText}
           keyboardAppearance={isDark ? 'dark' : 'light'}
           keyboardType={keyboardType}
           autoCorrect={resolvedAutoCorrect}
@@ -131,7 +148,12 @@ export const Input = React.forwardRef<TextInput, InputProps>(function Input(
             setFocused(false);
             onBlur?.(event);
           }}
-          style={[styles.input, isNumericInput && tabularNums, style]}
+          style={[
+            styles.input,
+            isNumericInput && tabularNums,
+            isDisabled && styles.inputDisabled,
+            style,
+          ]}
           {...props}
         />
       </Animated.View>
@@ -157,11 +179,13 @@ const createStyles = (colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      gap: spacing.sm,
       marginBottom: spacing.xs,
     },
     label: {
       ...typography.label,
-      color: colors.text,
+      fontSize: 13,
+      color: colors.textSecondary,
     },
     labelFocused: {
       color: colors.primaryText,
@@ -169,17 +193,27 @@ const createStyles = (colors: ThemeColors) =>
     labelError: {
       color: colors.dangerText,
     },
+    labelDisabled: {
+      color: colors.textMuted,
+    },
+    labelActionPill: {
+      paddingHorizontal: spacing.xs,
+      paddingVertical: 2,
+    },
     labelAction: {
       ...typography.caption,
-      fontWeight: '600',
+      fontWeight: '700',
       color: colors.primaryText,
     },
     fieldFrame: {
-      backgroundColor: colors.surface,
+      backgroundColor: colors.background,
       borderWidth: 1.5,
       borderColor: colors.border,
       borderRadius: radii.md,
       overflow: 'hidden',
+    },
+    fieldFrameDisabled: {
+      opacity: 0.72,
     },
     fieldFrameError: {
       borderColor: colors.dangerText,
@@ -187,11 +221,14 @@ const createStyles = (colors: ThemeColors) =>
     },
     input: {
       minHeight: 48,
-      paddingHorizontal: spacing.lg,
+      paddingHorizontal: spacing.md,
       paddingVertical: spacing.md,
       fontSize: 15,
       lineHeight: 20,
       color: colors.text,
+    },
+    inputDisabled: {
+      color: colors.textSecondary,
     },
     errorRow: {
       flexDirection: 'row',
@@ -213,7 +250,7 @@ const createStyles = (colors: ThemeColors) =>
     helperText: {
       marginTop: spacing.xs,
       ...typography.caption,
-      color: colors.textSecondary,
+      color: colors.textMuted,
       fontWeight: '400',
     },
   });

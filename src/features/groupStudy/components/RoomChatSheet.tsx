@@ -37,6 +37,12 @@ interface RoomChatSheetProps {
   onSend: (text: string) => Promise<void>;
 }
 
+const QUICK_ROOM_NOTES = [
+  'Starting a 25m silent sprint',
+  'Taking a 5m break — back soon',
+  'Deep focus mode (mic muted)',
+] as const;
+
 function formatSentTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
@@ -49,8 +55,8 @@ function formatSentTime(iso: string): string {
 }
 
 /**
- * Tactile bottom-sheet room chat modal with drag handle, sender headers,
- * tabular timestamps, and keyboard avoidance.
+ * Obsidian studio bottom-sheet room chat modal with live connection pill,
+ * quick silent-table status chips, tabular timestamps, and keyboard avoidance.
  */
 export function RoomChatSheet({
   visible,
@@ -116,27 +122,44 @@ export function RoomChatSheet({
               },
             ]}
           >
-            <View style={styles.handleRow}>
-              <View style={styles.dragHandle} />
-            </View>
-
-            <View style={styles.header}>
-              <View style={styles.headerMeta}>
-                <Text style={styles.title} accessibilityRole="header">
-                  Room Chat
-                </Text>
-                <Text style={styles.subtitle}>
-                  Ephemeral session messages · Cleared on exit
-                </Text>
+            {/* Obsidian Studio Sheet Header */}
+            <View style={styles.headerShell}>
+              <View style={styles.handleRow}>
+                <View style={styles.dragHandle} />
               </View>
-              <PressableScale
-                accessibilityLabel="Close chat sheet"
-                hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }}
-                onPress={onClose}
-                style={styles.closePill}
-              >
-                <Text style={styles.closeText}>Done</Text>
-              </PressableScale>
+
+              <View style={styles.header}>
+                <View style={styles.headerMeta}>
+                  <View style={styles.titleRow}>
+                    <View
+                      style={[
+                        styles.liveDot,
+                        canSend ? styles.liveDotOnline : styles.liveDotOffline,
+                      ]}
+                    />
+                    <Text style={styles.title} accessibilityRole="header">
+                      Table Chat
+                    </Text>
+                    <View style={styles.countPill}>
+                      <Text style={[styles.countPillText, tabularNums]}>
+                        {messages.length}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={styles.subtitle}>
+                    Ephemeral session messages · Cleared on exit
+                  </Text>
+                </View>
+
+                <PressableScale
+                  accessibilityLabel="Close chat sheet"
+                  hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }}
+                  onPress={onClose}
+                  style={styles.closePill}
+                >
+                  <Text style={styles.closeText}>Done</Text>
+                </PressableScale>
+              </View>
             </View>
 
             {sendError ? (
@@ -156,11 +179,27 @@ export function RoomChatSheet({
               contentContainerStyle={styles.listContent}
               ListEmptyComponent={
                 <View style={styles.emptyCard}>
-                  <Text style={styles.emptyTitle}>Quiet table</Text>
+                  <Text style={styles.emptyTitle}>Quiet study table</Text>
                   <Text style={styles.emptyText}>
-                    Share focus goals, links, or quick study prompts here.
-                    Messages disappear when you leave.
+                    Drop a quick sprint goal or break update without turning on
+                    your mic. Messages clear when you leave.
                   </Text>
+                  {canSend ? (
+                    <View style={styles.quickNotesWrap}>
+                      {QUICK_ROOM_NOTES.map((note) => (
+                        <PressableScale
+                          key={note}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Fill message: ${note}`}
+                          onPress={() => setDraft(note)}
+                          scaleTo={0.97}
+                          style={styles.quickNoteChip}
+                        >
+                          <Text style={styles.quickNoteText}>{note}</Text>
+                        </PressableScale>
+                      ))}
+                    </View>
+                  ) : null}
                 </View>
               }
               renderItem={({ item }) => (
@@ -209,10 +248,11 @@ export function RoomChatSheet({
                 style={styles.input}
                 value={draft}
                 onChangeText={setDraft}
+                selectionColor={colors.primaryText}
                 placeholder={
                   isOffline
                     ? 'Offline · Reconnect to message'
-                    : 'Message study room...'
+                    : 'Share a focus goal or note...'
                 }
                 placeholderTextColor={colors.textMuted}
                 keyboardAppearance={isDark ? 'dark' : 'light'}
@@ -246,76 +286,109 @@ const createStyles = (colors: ThemeColors) =>
       flex: 1,
     },
     sheetOuter: {
-      maxHeight: '86%',
-      minHeight: '55%',
+      maxHeight: '88%',
+      minHeight: '56%',
       justifyContent: 'flex-end',
     },
     sheet: {
       flex: 1,
       backgroundColor: colors.background,
-      borderTopLeftRadius: 22,
-      borderTopRightRadius: 22,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
       borderTopWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.timerCardBorder,
       overflow: 'hidden',
+    },
+    headerShell: {
+      backgroundColor: colors.timerCard,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.timerCardBorder,
     },
     handleRow: {
       alignItems: 'center',
       paddingTop: spacing.sm,
-      paddingBottom: spacing.xs,
+      paddingBottom: 2,
     },
     dragHandle: {
-      width: 36,
+      width: 40,
       height: 4,
       borderRadius: 2,
-      backgroundColor: colors.border,
+      backgroundColor: colors.timerCardBorder,
     },
     header: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingHorizontal: spacing.xl,
-      paddingVertical: spacing.md,
-      borderBottomWidth: 1,
-      borderBottomColor: colors.border,
-      backgroundColor: colors.surface,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.xs,
+      paddingBottom: spacing.md,
       gap: spacing.sm,
     },
     headerMeta: {
       flex: 1,
       gap: 2,
     },
+    titleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    liveDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+    },
+    liveDotOnline: {
+      backgroundColor: colors.timerCardAccent,
+    },
+    liveDotOffline: {
+      backgroundColor: colors.timerCardLabel,
+    },
     title: {
       ...typography.heading,
-      color: colors.text,
+      fontSize: 16,
+      color: colors.timerCardText,
+    },
+    countPill: {
+      backgroundColor: colors.videoTileStatusBg,
+      borderWidth: 1,
+      borderColor: colors.videoTileStatusBorder,
+      borderRadius: radii.pill,
+      paddingHorizontal: 7,
+      paddingVertical: 1,
+    },
+    countPillText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.timerCardLabel,
     },
     subtitle: {
       ...typography.caption,
-      color: colors.textSecondary,
+      color: colors.timerCardLabel,
       fontWeight: '400',
     },
     closePill: {
       minHeight: 36,
       paddingHorizontal: spacing.md,
       borderRadius: radii.pill,
-      backgroundColor: colors.surfaceMuted,
+      backgroundColor: colors.videoTileStatusBg,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.videoTileStatusBorder,
       alignItems: 'center',
       justifyContent: 'center',
     },
     closeText: {
-      ...typography.caption,
+      fontSize: 12,
       fontWeight: '600',
-      color: colors.text,
+      color: colors.timerCardText,
     },
     errorWrap: {
-      paddingHorizontal: spacing.xl,
+      paddingHorizontal: spacing.lg,
       paddingTop: spacing.sm,
     },
     listContent: {
       flexGrow: 1,
-      padding: spacing.xl,
+      padding: spacing.lg,
       gap: spacing.md,
     },
     emptyCard: {
@@ -324,17 +397,33 @@ const createStyles = (colors: ThemeColors) =>
       borderColor: colors.border,
       borderRadius: radii.lg,
       padding: spacing.lg,
-      gap: spacing.xs,
+      gap: spacing.sm,
     },
     emptyTitle: {
       ...typography.subheading,
-      fontSize: 14,
+      fontSize: 15,
       color: colors.text,
     },
     emptyText: {
       ...typography.body,
-      fontSize: 14,
       color: colors.textSecondary,
+    },
+    quickNotesWrap: {
+      gap: spacing.xs,
+      marginTop: spacing.xs,
+    },
+    quickNoteChip: {
+      backgroundColor: colors.background,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+    },
+    quickNoteText: {
+      ...typography.caption,
+      fontWeight: '600',
+      color: colors.primaryText,
     },
     messageBubble: {
       maxWidth: '84%',
@@ -380,7 +469,6 @@ const createStyles = (colors: ThemeColors) =>
     },
     messageText: {
       ...typography.body,
-      fontSize: 14,
       lineHeight: 20,
       color: colors.text,
     },
@@ -403,7 +491,7 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.background,
       borderWidth: 1,
       borderColor: colors.border,
-      borderRadius: radii.md,
+      borderRadius: radii.lg,
       paddingHorizontal: spacing.md,
       fontSize: 15,
       color: colors.text,

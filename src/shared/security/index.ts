@@ -25,3 +25,5 @@ export {
   type StudyNiche,
   type UpdatePasswordInput,
 } from './validators';
+
+export { isValidUuid as isUuid } from './validators';
