@@ -41,8 +41,7 @@ interface ProfilePhotoPickerProps {
 }
 
 /**
- * Circular avatar preview & native camera/photo library upload picker styled
- * for the Warm Stationery / Quiet Studio theme.
+ * Circular studio avatar preview & native camera/photo library upload picker.
  */
 export function ProfilePhotoPicker({
   avatarUrl,
@@ -76,14 +75,18 @@ export function ProfilePhotoPicker({
     trimmedName.length > 0 ? trimmedName.slice(0, 1) : 'S'
   ).toUpperCase();
 
-  const processSelectedAsset = async (result: ImagePicker.ImagePickerResult) => {
+  const processSelectedAsset = async (
+    result: ImagePicker.ImagePickerResult,
+  ) => {
     if (result.canceled || !result.assets || result.assets.length === 0) {
       return;
     }
 
     const asset = result.assets[0];
     if (!asset?.uri) {
-      setPickerError('Selected photo could not be read. Please choose another image.');
+      setPickerError(
+        'Selected photo could not be read. Please choose another image.',
+      );
       return;
     }
 
@@ -100,7 +103,8 @@ export function ProfilePhotoPicker({
     setLocalBusy(true);
 
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const permission =
+        await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
         setPickerError(
           permission.canAskAgain
@@ -239,22 +243,25 @@ export function ProfilePhotoPicker({
           accessibilityState={{ disabled: isDisabled, busy }}
           disabled={isDisabled}
           onPress={openActionSheet}
+          scaleTo={0.96}
           style={[styles.avatarTouch, disabled && !busy && styles.disabled]}
         >
-          <View style={styles.avatarFrame}>
-            {busy ? (
-              <SkeletonBox width={88} height={88} borderRadius={44} />
-            ) : safeAvatarUrl ? (
-              <Image
-                source={{ uri: safeAvatarUrl }}
-                style={styles.avatarImage}
-                resizeMode="cover"
-                onError={() => setImageFailed(true)}
-                accessibilityLabel="Profile photo preview"
-              />
-            ) : (
-              <Text style={styles.monogramText}>{monogramInitial}</Text>
-            )}
+          <View style={styles.avatarHalo}>
+            <View style={styles.avatarFrame}>
+              {busy ? (
+                <SkeletonBox width={80} height={80} borderRadius={40} />
+              ) : safeAvatarUrl ? (
+                <Image
+                  source={{ uri: safeAvatarUrl }}
+                  style={styles.avatarImage}
+                  resizeMode="cover"
+                  onError={() => setImageFailed(true)}
+                  accessibilityLabel="Profile photo preview"
+                />
+              ) : (
+                <Text style={styles.monogramText}>{monogramInitial}</Text>
+              )}
+            </View>
           </View>
 
           <View
@@ -263,7 +270,7 @@ export function ProfilePhotoPicker({
             importantForAccessibility="no-hide-descendants"
           >
             {busy ? (
-              <ActivityIndicator size="small" color={colors.primaryText} />
+              <ActivityIndicator size="small" color={colors.onPrimary} />
             ) : (
               <View style={styles.cameraGlyph}>
                 <View style={styles.cameraTop} />
@@ -276,9 +283,31 @@ export function ProfilePhotoPicker({
         </PressableScale>
 
         <View style={styles.metaColumn}>
-          <Text style={styles.title}>Profile Photo</Text>
+          <View style={styles.titleRow}>
+            <Text style={styles.title}>Profile Photo</Text>
+            <View
+              style={[
+                styles.stateBadge,
+                hasStoredPhoto
+                  ? styles.stateBadgeActive
+                  : styles.stateBadgeMuted,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.stateBadgeText,
+                  hasStoredPhoto
+                    ? styles.stateBadgeTextActive
+                    : styles.stateBadgeTextMuted,
+                ]}
+              >
+                {hasStoredPhoto ? 'Active' : 'Optional'}
+              </Text>
+            </View>
+          </View>
+
           <Text style={styles.helperText}>
-            Shown to learners in study rooms. JPEG, PNG, or WebP up to 5 MB.
+            Shown on your live study desk tile. JPEG, PNG, or WebP up to 5 MB.
           </Text>
 
           <PressableScale
@@ -287,10 +316,8 @@ export function ProfilePhotoPicker({
             accessibilityState={{ disabled: isDisabled, busy }}
             disabled={isDisabled}
             onPress={openActionSheet}
-            style={[
-              styles.actionButton,
-              isDisabled && styles.disabled,
-            ]}
+            scaleTo={0.96}
+            style={[styles.actionButton, isDisabled && styles.disabled]}
           >
             <Text style={styles.actionButtonText}>{actionLabel}</Text>
           </PressableScale>
@@ -321,38 +348,49 @@ const createStyles = (colors: ThemeColors) =>
       height: 88,
       borderRadius: 44,
       position: 'relative',
+      alignItems: 'center',
+      justifyContent: 'center',
     },
-    avatarFrame: {
+    avatarHalo: {
       width: 88,
       height: 88,
       borderRadius: 44,
-      overflow: 'hidden',
-      backgroundColor: colors.primarySoft,
-      borderWidth: 1,
+      padding: 3,
+      borderWidth: 1.5,
       borderColor: colors.primaryBorder,
+      backgroundColor: colors.primarySoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    avatarFrame: {
+      width: 80,
+      height: 80,
+      borderRadius: 40,
+      overflow: 'hidden',
+      backgroundColor: colors.background,
       alignItems: 'center',
       justifyContent: 'center',
     },
     avatarImage: {
-      width: 88,
-      height: 88,
-      borderRadius: 44,
+      width: 80,
+      height: 80,
+      borderRadius: 40,
     },
     monogramText: {
-      fontSize: 30,
+      fontSize: 28,
       fontWeight: '700',
       color: colors.primaryText,
     },
     cameraBadge: {
       position: 'absolute',
-      right: -2,
-      bottom: -2,
+      right: 0,
+      bottom: 0,
       width: 28,
       height: 28,
       borderRadius: 14,
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
+      backgroundColor: colors.primary,
+      borderWidth: 2,
+      borderColor: colors.surface,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -365,33 +403,63 @@ const createStyles = (colors: ThemeColors) =>
       height: 2,
       borderTopLeftRadius: 1.5,
       borderTopRightRadius: 1.5,
-      backgroundColor: colors.primaryText,
+      backgroundColor: colors.onPrimary,
       marginBottom: 1,
     },
     cameraBody: {
-      width: 14,
-      height: 10,
+      width: 13,
+      height: 9,
       borderRadius: 2.5,
       borderWidth: 1.5,
-      borderColor: colors.primaryText,
+      borderColor: colors.onPrimary,
       alignItems: 'center',
       justifyContent: 'center',
     },
     cameraLens: {
-      width: 4,
-      height: 4,
-      borderRadius: 2,
-      backgroundColor: colors.primaryText,
+      width: 3.5,
+      height: 3.5,
+      borderRadius: 1.75,
+      backgroundColor: colors.onPrimary,
     },
     metaColumn: {
       flex: 1,
       minWidth: 0,
       gap: spacing.xs,
     },
+    titleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+    },
     title: {
       ...typography.subheading,
       fontSize: 14,
       color: colors.text,
+    },
+    stateBadge: {
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 2,
+    },
+    stateBadgeActive: {
+      backgroundColor: colors.primarySoft,
+      borderColor: colors.primaryBorder,
+    },
+    stateBadgeMuted: {
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.border,
+    },
+    stateBadgeText: {
+      fontSize: 10.5,
+      fontWeight: '700',
+    },
+    stateBadgeTextActive: {
+      color: colors.primaryText,
+    },
+    stateBadgeTextMuted: {
+      color: colors.textMuted,
     },
     helperText: {
       ...typography.caption,
@@ -400,23 +468,24 @@ const createStyles = (colors: ThemeColors) =>
       marginBottom: spacing.xs,
     },
     actionButton: {
-      minHeight: 44,
+      minHeight: 40,
       alignSelf: 'flex-start',
       justifyContent: 'center',
       alignItems: 'center',
       paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.sm,
-      borderRadius: radii.md,
+      paddingVertical: spacing.xs,
+      borderRadius: radii.pill,
       backgroundColor: colors.primarySoft,
       borderWidth: 1,
       borderColor: colors.primaryBorder,
     },
     actionButtonText: {
-      ...typography.label,
+      ...typography.caption,
+      fontWeight: '700',
       color: colors.primaryText,
     },
     disabled: {
-      opacity: 0.56,
+      opacity: 0.52,
     },
     bannerWrap: {
       marginTop: spacing.md,

@@ -73,7 +73,7 @@ export function OAuthButtons({ disabled = false, onError }: OAuthButtonsProps) {
     <View style={styles.container}>
       <View style={styles.dividerRow}>
         <View style={styles.dividerLine} />
-        <Text style={styles.dividerText}>Or continue with</Text>
+        <Text style={styles.dividerText}>OR CONTINUE WITH</Text>
         <View style={styles.dividerLine} />
       </View>
 
@@ -139,10 +139,7 @@ export function OAuthButtons({ disabled = false, onError }: OAuthButtonsProps) {
           <View style={styles.oauthRow}>
             <View style={styles.leadingSlot}>
               <View
-                style={[
-                  styles.appleMark,
-                  { borderColor: colors.background },
-                ]}
+                style={[styles.appleMark, { borderColor: colors.background }]}
               />
             </View>
             <Text
@@ -169,12 +166,12 @@ export function OAuthButtons({ disabled = false, onError }: OAuthButtonsProps) {
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     container: {
-      marginTop: spacing.xl,
+      marginTop: spacing.lg,
     },
     dividerRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      marginBottom: spacing.lg,
+      marginBottom: spacing.md,
     },
     dividerLine: {
       flex: 1,
@@ -183,13 +180,14 @@ const createStyles = (colors: ThemeColors) =>
     },
     dividerText: {
       marginHorizontal: spacing.md,
-      fontSize: 12,
-      fontWeight: '500',
+      fontSize: 10.5,
+      fontWeight: '700',
+      letterSpacing: 0.9,
       color: colors.textMuted,
     },
     oauthButton: {
-      minHeight: 48,
-      borderRadius: radii.md,
+      minHeight: 50,
+      borderRadius: radii.lg,
       paddingHorizontal: spacing.lg,
       justifyContent: 'center',
     },
@@ -197,7 +195,7 @@ const createStyles = (colors: ThemeColors) =>
       marginBottom: spacing.sm,
     },
     googleButton: {
-      backgroundColor: colors.surface,
+      backgroundColor: colors.background,
       borderWidth: 1,
       borderColor: colors.border,
     },
@@ -207,7 +205,7 @@ const createStyles = (colors: ThemeColors) =>
       borderColor: colors.text,
     },
     disabled: {
-      opacity: 0.56,
+      opacity: 0.52,
     },
     oauthRow: {
       flexDirection: 'row',
@@ -215,19 +213,20 @@ const createStyles = (colors: ThemeColors) =>
       justifyContent: 'space-between',
     },
     leadingSlot: {
-      width: 24,
+      width: 26,
       alignItems: 'flex-start',
       justifyContent: 'center',
     },
     trailingSlot: {
-      width: 24,
+      width: 26,
       alignItems: 'flex-end',
       justifyContent: 'center',
     },
     googleBadge: {
-      width: 22,
-      height: 22,
-      borderRadius: 11,
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      backgroundColor: colors.surface,
       borderWidth: 1.5,
       borderColor: '#4285F4',
       alignItems: 'center',
@@ -240,7 +239,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     googleLabel: {
       fontSize: 15,
-      fontWeight: '600',
+      fontWeight: '700',
       color: colors.text,
     },
     appleMark: {
@@ -251,7 +250,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     appleLabel: {
       fontSize: 15,
-      fontWeight: '600',
+      fontWeight: '700',
       color: colors.background,
     },
   });
